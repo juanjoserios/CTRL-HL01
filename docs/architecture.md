@@ -1,144 +1,204 @@
-# CTRL-HL01 - Architecture
+# CTRL-HL01 - Arquitectura del sistema
 
-## 1. Purpose
+## 1. Propósito
 
-This document describes the system architecture of CTRL-HL01, an embedded environmental controller designed to operate autonomously while exposing telemetry and remote control capabilities through an IoT gateway.
+Este documento describe la arquitectura del sistema CTRL-HL01, un controlador ambiental embebido diseñado para funcionar de manera autónoma y ofrecer capacidades de telemetría y control remoto mediante un gateway IoT.
 
-The architecture separates local control, connectivity, messaging infrastructure and application integration.
+La arquitectura separa el control local, la conectividad, la infraestructura de mensajería y la integración con la aplicación HomeLab.
 
-## 2. Architectural principles
+El sistema cuenta actualmente con un núcleo de control compartido en C, un simulador nativo y una integración de software validada con HomeLab.
 
-The system follows these principles:
+La implementación de los microcontroladores físicos y su integración todavía están pendientes.
 
-1. Local control must not depend on network availability.
-2. The STM32 is the authoritative controller for physical outputs.
-3. The ESP32 is a communication gateway, not a replacement for the control unit.
-4. Communication failures must not compromise local control.
-5. Hardware access must remain separated from application logic.
-6. The same control core must be reusable in simulation and embedded firmware.
-7. HomeLab remains the central application and persistence layer.
-8. Commands and telemetry must have explicit contracts.
+## 2. Principios arquitectónicos
 
-## 3. High-level architecture
+El sistema sigue los siguientes principios:
+
+1. El control local no debe depender de la disponibilidad de la red.
+2. El STM32 es la autoridad sobre las salidas físicas.
+3. El ESP32 es un gateway de comunicación, no un reemplazo de la unidad de control.
+4. Las fallas de comunicación no deben comprometer el control local.
+5. El acceso al hardware debe permanecer separado de la lógica de aplicación.
+6. El mismo núcleo de control debe poder reutilizarse en simulación y firmware embebido.
+7. HomeLab debe mantenerse como capa central de aplicación y persistencia.
+8. Los comandos y la telemetría deben utilizar contratos explícitos.
+9. Las condiciones de seguridad locales tienen prioridad sobre las solicitudes remotas.
+10. La integración de software debe poder desarrollarse y validarse sin depender inicialmente del hardware físico.
+
+## 3. Arquitectura general
+
+La arquitectura física objetivo utiliza dos microcontroladores con responsabilidades independientes.
 
 ```text
-                  HOME LAB V2
-              Frontend / Backend
-                       |
-                  MQTT Adapter
-                       |
-                MOSQUITTO BROKER
-                       |
-                  ESP32-S3
-               Wi-Fi / MQTT Gateway
-                       |
-                 UART Protocol
-                       |
-                STM32 NUCLEO
-              Local Control Unit
-                 /         \
-              I2C           GPIO
-               |              |
-             SHT31        Relay Module
+                    HOME LAB V2
+                Frontend / Backend
+                        |
+                   MQTT Adapter
+                        |
+                 MOSQUITTO BROKER
+                        |
+                   ESP32-S3
+              Gateway Wi-Fi / MQTT
+                        |
+                  Protocolo UART
+                        |
+                 STM32 NUCLEO
+                Control local
+                   /       \
+                 I2C       GPIO
+                  |          |
+                SHT31    Módulo relé
 ```
 
-## 4. System components
+El diagrama representa la arquitectura física prevista.
 
-### 4.1 STM32 Controller
+La integración de software actualmente validada utiliza el simulador nativo como fuente de telemetría y control:
 
-Target hardware: STM32 Nucleo-F446RE.
+```text
+          CTRL-HL01 Native Simulator
+                      |
+                     JSONL
+                      |
+              Software Bridge
+                      |
+                    MQTT
+                      |
+               Mosquitto
+                      |
+               HomeLab Backend
+                      |
+                  PostgreSQL
+                      |
+                    API
+                      |
+               React Dashboard
+```
 
-Responsibilities:
+Esta integración permite desarrollar y probar el flujo de software antes de implementar los firmwares específicos de cada microcontrolador.
 
-- Initialize the controller.
-- Acquire environmental measurements.
-- Validate sensor data.
-- Execute the Thermostat Core.
-- Manage AUTO and MANUAL modes.
-- Control physical outputs.
-- Maintain a safe state during failures.
-- Report measurements and controller status.
-- Operate independently of Wi-Fi and MQTT.
+La simulación no reemplaza la futura validación física del dispositivo.
 
-The STM32 is the authority for relay activation.
+## 4. Componentes del sistema
 
-Remote commands must pass through validation before they can affect the physical output.
+### 4.1. Controlador STM32
 
-### 4.2 ESP32 Gateway
+Hardware previsto: STM32 Nucleo-F446RE.
 
-Target hardware: ESP32-S3-DevKitC-1-N8R8.
+Será la unidad principal de control físico del dispositivo.
 
-Responsibilities:
+Responsabilidades:
 
-- Establish Wi-Fi connectivity.
-- Communicate with the STM32 over UART.
-- Publish telemetry to MQTT.
-- Receive remote commands.
-- Forward validated command requests to the STM32.
-- Manage broker disconnections and reconnections.
-- Report gateway connectivity status.
+- Inicializar el controlador.
+- Adquirir mediciones ambientales.
+- Validar los datos del sensor.
+- Ejecutar el Thermostat Core.
+- Gestionar los modos AUTO y MANUAL.
+- Controlar las salidas físicas.
+- Mantener un estado seguro ante fallas.
+- Informar mediciones y estado del controlador.
+- Funcionar independientemente de Wi-Fi y MQTT.
 
-The ESP32 does not independently decide whether cooling should be activated.
+El STM32 será la autoridad sobre la activación del relé.
 
-If communication is lost, the STM32 continues operating with its last valid local configuration.
+Los comandos remotos deberán atravesar las validaciones correspondientes antes de modificar una salida física.
 
-### 4.3 MQTT Broker
+El firmware STM32 todavía no está implementado.
 
-Initial infrastructure: Eclipse Mosquitto.
+### 4.2. Gateway ESP32
 
-Responsibilities:
+Hardware previsto: ESP32-S3-DevKitC-1-N8R8.
 
-- Receive telemetry publications.
-- Distribute messages to subscribers.
-- Receive command publications.
-- Support communication between the gateway and HomeLab.
+Será responsable de la conectividad del dispositivo.
 
-MQTT is the transport mechanism. It is not the source of truth for physical actuator state.
+Responsabilidades:
 
-### 4.4 HomeLab Backend
+- Establecer conectividad Wi-Fi.
+- Comunicarse con el STM32 mediante UART.
+- Publicar telemetría mediante MQTT.
+- Recibir comandos remotos.
+- Reenviar solicitudes de comandos al STM32.
+- Gestionar desconexiones y reconexiones del broker.
+- Informar el estado de conectividad del gateway.
 
-HomeLab V2 is the application integration layer.
+El ESP32 no decidirá de manera independiente cuándo debe activarse la refrigeración.
 
-It will:
+Ante una pérdida de comunicación, el STM32 deberá continuar funcionando con su última configuración local válida.
 
-- Consume device telemetry.
-- Map incoming measurements to existing domain entities.
-- Persist measurements.
-- Receive remote user commands.
-- Publish command requests to MQTT.
-- Process device acknowledgements and reported states.
-- Expose data through the existing REST API.
+El firmware ESP32-S3 todavía no está implementado.
 
-The integration must reuse the existing HomeLab model rather than create a parallel device-management system.
+### 4.3. Broker MQTT
 
-## 5. Control and communication separation
+Infraestructura prevista: Eclipse Mosquitto.
 
-The system has two independent operational paths.
+Responsabilidades:
 
-### Local control path
+- Recibir publicaciones de telemetría.
+- Distribuir mensajes a los suscriptores.
+- Recibir publicaciones de comandos.
+- Permitir la comunicación entre el gateway y HomeLab.
+
+MQTT es el mecanismo de transporte de mensajes. No constituye la fuente de verdad del estado físico del actuador.
+
+La infraestructura Mosquitto y el flujo MQTT de software ya fueron utilizados y validados mediante la integración con el simulador nativo.
+
+La conexión del ESP32-S3 físico al broker permanece pendiente.
+
+### 4.4. Backend HomeLab
+
+HomeLab V2 es la capa de integración de la aplicación.
+
+Sus responsabilidades comprenden:
+
+- Consumir telemetría de los dispositivos.
+- Asociar mediciones con las entidades existentes del dominio.
+- Persistir mediciones.
+- Gestionar solicitudes de comandos remotos.
+- Publicar solicitudes mediante MQTT.
+- Procesar confirmaciones y estados informados por los dispositivos.
+- Exponer información mediante la API REST existente.
+
+La integración debe reutilizar el modelo de HomeLab en lugar de crear un sistema paralelo de administración de dispositivos.
+
+La recepción de telemetría, persistencia y consulta mediante la API fueron validadas utilizando el simulador.
+
+El ciclo completo de gestión de comandos desde la aplicación, incluyendo su API de negocio y autorización, todavía requiere implementación y validación.
+
+## 5. Separación entre control y comunicación
+
+El sistema posee dos caminos operativos independientes.
+
+### 5.1. Camino de control local
+
+Arquitectura física prevista:
 
 ```text
 SHT31
   |
   v
-STM32 Sensor Acquisition
+Adquisición de sensores STM32
   |
   v
-Input Validation
+Validación de entradas
   |
   v
 Thermostat Core
   |
   v
-Output Management
+Gestión de salidas
   |
   v
-Relay
+Relé
 ```
 
-This path must remain operational without network connectivity.
+Este camino debe permanecer operativo sin conectividad de red.
 
-### Remote communication path
+El controlador local es responsable de tomar las decisiones térmicas y aplicar las condiciones de seguridad.
+
+El camino físico todavía debe implementarse y validarse con el hardware real.
+
+### 5.2. Camino de comunicación remota
+
+Arquitectura física prevista:
 
 ```text
 STM32
@@ -153,122 +213,271 @@ ESP32
 Wi-Fi
   |
   v
-MQTT Broker
+Broker MQTT
   |
   v
-HomeLab Backend
+Backend HomeLab
   |
   v
-PostgreSQL / REST API
+PostgreSQL / API REST
   |
   v
 Frontend
 ```
 
-The remote path provides monitoring and control requests. It must never bypass local safety validation.
+Este camino proporciona supervisión y permite enviar solicitudes de control remoto.
 
-## 6. Operating modes
+Nunca debe omitir las validaciones locales de seguridad.
 
-### AUTO
+### 5.3. Camino de integración de software validado
 
-The Thermostat Core determines the relay state using temperature, target temperature and differential.
+Para desarrollar la integración antes de disponer del hardware físico se utiliza el siguiente flujo:
 
-### MANUAL
+```text
+Simulador nativo CTRL-HL01
+           |
+          JSONL
+           |
+     Software Bridge
+           |
+          MQTT
+           |
+     Broker Mosquitto
+           |
+     Backend HomeLab
+           |
+       PostgreSQL
+           |
+          API
+           |
+     Frontend React
+```
 
-A manual ON or OFF request determines the desired relay state, provided the sensor is valid.
+Este camino permite validar la comunicación, el procesamiento de telemetría y la persistencia de datos utilizando el mismo núcleo de control que posteriormente se utilizará en el STM32.
 
-### Safety override
+## 6. Modos de funcionamiento
 
-Invalid sensor data forces the relay OFF, regardless of the selected mode.
+### 6.1. Modo AUTO
 
-This rule is part of the local controller and cannot be overridden by a remote command.
+El Thermostat Core determina el estado del relé utilizando:
 
-## 7. Communication failure strategy
+- Temperatura actual.
+- Temperatura objetivo.
+- Diferencial configurado.
+- Estado anterior del relé.
 
-| Failure | Expected behavior |
+La histéresis evita conmutaciones constantes cerca de los umbrales.
+
+### 6.2. Modo MANUAL
+
+Una solicitud manual de encendido o apagado determina el estado solicitado del relé, siempre que las condiciones de seguridad permitan la activación.
+
+La solicitud manual no tiene prioridad sobre las condiciones de seguridad del controlador.
+
+### 6.3. Interbloqueo de seguridad
+
+Una lectura inválida del sensor fuerza el apagado del relé, independientemente del modo seleccionado.
+
+Esta regla pertenece al controlador local y no puede ser anulada por un comando remoto.
+
+Después de una falla del sensor, el controlador exige un rearme manual explícito antes de permitir que una solicitud de encendido previamente activa vuelva a producir una salida.
+
+El núcleo implementa este comportamiento mediante el estado `manual_rearm_required`.
+
+El gateway no tiene autoridad para omitir esta protección.
+
+## 7. Estrategia ante fallas de comunicación y funcionamiento
+
+El comportamiento esperado del sistema es:
+
+| Falla | Comportamiento esperado |
 |---|---|
-| Wi-Fi unavailable | Local control continues |
-| MQTT broker unavailable | Local control continues |
-| HomeLab backend unavailable | Local control continues |
-| UART communication lost | Local control continues |
-| Invalid sensor reading | Relay OFF |
-| Invalid configuration | Safe output state |
-| STM32 reset | Hardware output must remain safe |
-| ESP32 reset | STM32 continues local operation |
+| Wi-Fi no disponible | El control local continúa funcionando |
+| Broker MQTT no disponible | El control local continúa funcionando |
+| Backend HomeLab no disponible | El control local continúa funcionando |
+| Pérdida de comunicación UART | El control local continúa funcionando |
+| Lectura inválida del sensor | Relé APAGADO |
+| Configuración inválida | Estado seguro de las salidas |
+| Modo de funcionamiento inválido | Relé APAGADO |
+| Reinicio del STM32 | Las salidas físicas deben permanecer seguras |
+| Reinicio del ESP32 | El STM32 continúa funcionando localmente |
+| Recuperación del sensor | Se conserva la protección de rearme manual cuando corresponda |
 
-The final reset behavior must also be verified electrically, not only through software.
+El comportamiento definitivo ante reinicios también deberá verificarse eléctricamente y no únicamente mediante software.
 
-## 8. Command authority
+La autonomía local es un requisito arquitectónico fundamental.
 
-A remote command is a request, not proof that an actuator changed state.
+Las pruebas de estas condiciones sobre hardware físico todavía están pendientes.
 
-The intended sequence is:
+## 8. Autoridad sobre los comandos
 
-1. HomeLab creates a command.
-2. Backend publishes the request through MQTT.
-3. ESP32 receives the request.
-4. ESP32 forwards it through UART.
-5. STM32 validates the request.
-6. STM32 applies the allowed state transition.
-7. STM32 reports the resulting state.
-8. ESP32 publishes the acknowledgement and reported state.
-9. HomeLab updates command status and device state.
+Un comando remoto representa una solicitud y no constituye una confirmación de que un actuador haya cambiado de estado.
 
-The physical state reported by the STM32 is authoritative.
+### 8.1. Secuencia prevista para el hardware físico
 
-## 9. HomeLab integration
+La secuencia de comunicación será:
 
-The planned mapping uses existing entities:
+1. HomeLab genera un comando.
+2. El backend publica la solicitud mediante MQTT.
+3. El ESP32 recibe la solicitud.
+4. El ESP32 la reenvía mediante UART.
+5. El STM32 valida la solicitud.
+6. El STM32 aplica la transición de estado permitida.
+7. El STM32 informa el estado resultante.
+8. El ESP32 publica la confirmación y el estado informado.
+9. HomeLab actualiza el estado del comando y del dispositivo.
+
+El estado físico informado por el STM32 será la autoridad sobre la condición del actuador.
+
+### 8.2. Validación mediante simulación
+
+El flujo de comandos de software ya permite probar una parte importante de este mecanismo:
+
+1. Un proceso externo envía un comando al bridge de software.
+2. El bridge transmite el comando al simulador mediante JSONL.
+3. El simulador valida el comando.
+4. El Thermostat Core procesa la solicitud cuando corresponde.
+5. El simulador emite el resultado del comando.
+6. Se publica una instantánea actualizada del estado.
+7. El bridge correlaciona y procesa el resultado.
+
+Los comandos remotos implementados en el simulador son:
+
+- `SET_TARGET_TEMPERATURE`.
+- `SET_THERMOSTAT_MODE`.
+- `SET_RELAY`.
+
+Esta validación utiliza el núcleo C compartido, pero todavía no representa la comunicación física STM32-ESP32.
+
+La API de negocio y el flujo completo de autorización de comandos desde el frontend de HomeLab requieren implementación adicional.
+
+## 9. Integración con HomeLab
+
+La integración utiliza las entidades existentes del modelo de dominio:
 
 - Device.
 - Capability.
 - Measurement.
 - Command.
 - Command Event.
-- Reported capability state.
-- Desired capability state.
+- Estado informado de una capability.
+- Estado deseado de una capability.
 
-The device will expose temperature, humidity, operating mode and relay state through appropriate capabilities.
+El dispositivo expondrá mediante capabilities apropiadas:
 
-The exact capability identifiers and MQTT payload contracts will be defined during the integration stage.
+- Temperatura.
+- Humedad.
+- Modo de funcionamiento.
+- Estado del relé.
 
-## 10. Architectural boundaries
+Los identificadores definitivos de las capabilities y los contratos físicos MQTT deberán mantenerse alineados con el modelo de HomeLab.
 
-The project is divided into these responsibilities:
+### 9.1. Integración de software validada
 
-| Layer | Responsibility |
-|---|---|
-| Thermostat Core | Control decisions |
-| Hardware abstraction | Physical peripherals |
-| STM32 application | Local orchestration |
-| ESP32 gateway | Network communication |
-| MQTT infrastructure | Message transport |
-| HomeLab backend | Application integration |
-| PostgreSQL | Persistent data |
-| Frontend | User interaction and monitoring |
+Se validaron los siguientes aspectos utilizando el simulador:
 
-## 11. Current implementation status
+- Comunicación JSONL entre el simulador y el bridge.
+- Publicación y recepción de telemetría mediante MQTT.
+- Consumo de telemetría por el backend.
+- Persistencia de mediciones en PostgreSQL.
+- Consulta de la información mediante la API REST.
+- Visualización de información en el dashboard React.
+- Persistencia y continuidad de la energía simulada.
 
-Implemented and tested:
+También se implementó el bridge de comandos MQTT para el intercambio con el simulador, incluyendo validación, deduplicación, límites de comandos pendientes y correlación de resultados.
 
-- Portable Thermostat Core in C.
-- Native Linux simulator.
-- Console interface.
-- Unit tests for the control core and simulator.
+### 9.2. Integración física pendiente
 
-Not yet implemented:
+Todavía se deberá:
 
-- STM32 firmware.
-- ESP32 gateway firmware.
-- UART protocol.
-- MQTT integration.
-- Physical sensor acquisition.
-- Physical relay control.
-- HomeLab integration.
+- Sustituir el simulador por el STM32 físico.
+- Incorporar el ESP32-S3 como gateway físico.
+- Implementar y validar el protocolo UART.
+- Verificar la adquisición de sensores físicos.
+- Verificar el control de actuadores reales.
+- Validar el flujo completo de telemetría física.
+- Validar el flujo de comandos desde la aplicación.
+- Verificar la continuidad del servicio ante fallas físicas y de comunicación.
 
-## 12. Related documentation
+## 10. Límites y responsabilidades arquitectónicas
 
-- [Hardware Design](hardware-design.md)
-- [Software Design](software-design.md)
-- [Development Roadmap](development-roadmap.md)
-- [Project README](../README.md)
+El proyecto se divide en las siguientes responsabilidades:
+
+| Capa | Responsabilidad | Estado |
+|---|---|---|
+| Thermostat Core | Decisiones de control | Implementado |
+| Abstracción de hardware | Periféricos físicos | Pendiente |
+| Aplicación STM32 | Orquestación del control local | Pendiente |
+| Gateway ESP32 | Comunicación de red | Pendiente |
+| Interfaz JSONL | Comunicación del simulador nativo | Implementada |
+| MQTT de software | Transporte de mensajes | Validado |
+| MQTT físico | Comunicación del gateway real | Pendiente |
+| Backend HomeLab | Integración de aplicación | Integración de telemetría validada |
+| PostgreSQL | Persistencia de datos | Integrada y validada |
+| Frontend | Interacción y supervisión | Visualización de telemetría validada |
+
+Cada capa debe respetar sus límites de responsabilidad.
+
+El gateway no debe ejecutar decisiones térmicas y el backend no debe asumir autoridad directa sobre el estado eléctrico del actuador.
+
+## 11. Estado actual de implementación
+
+### Implementado y probado
+
+- Thermostat Core portable en C.
+- Control AUTO y MANUAL.
+- Histéresis.
+- Validación de configuración y sensores.
+- Gestión de fallas.
+- Salida segura ante sensor inválido.
+- Rearme manual después de una falla del sensor.
+- Simulador térmico nativo Linux.
+- Modelo de potencia y energía.
+- Restauración de energía acumulada.
+- Consola interactiva tradicional.
+- Interfaz de comunicación JSONL.
+- Comandos remotos del simulador.
+- Pruebas unitarias en C.
+- Pruebas de integración en Python.
+
+### Integración de software validada
+
+- Bridge entre simulador y backend.
+- Comunicación MQTT con Mosquitto.
+- Consumo de telemetría.
+- Persistencia PostgreSQL.
+- Consulta mediante API REST.
+- Visualización en dashboard React.
+- Comunicación de comandos entre bridge y simulador.
+
+### Pendiente de implementación o validación física
+
+- Abstracción de hardware.
+- Firmware STM32.
+- Firmware ESP32-S3.
+- Protocolo UART físico.
+- Adquisición física de temperatura y humedad.
+- Control físico del relé.
+- Integración MQTT mediante el ESP32-S3.
+- Validación eléctrica de las salidas.
+- Pruebas de autonomía local sobre hardware real.
+- Validación integral del dispositivo físico.
+
+### Resultados de pruebas nativas
+
+| Suite | Checks / casos | Fallos |
+|---|---:|---:|
+| Thermostat Core | 98 | 0 |
+| Simulador | 168 | 0 |
+| Integración JSONL | 5 | 0 |
+| Integración consola tradicional | 3 | 0 |
+| **Total** | **274** | **0** |
+
+Estos resultados corresponden a pruebas realizadas en Linux y no representan una validación del hardware físico.
+
+## 12. Documentación relacionada
+
+- [Diseño de hardware](hardware-design.md)
+- [Diseño de software](software-design.md)
+- [Hoja de ruta de desarrollo](development-roadmap.md)
+- [README del proyecto](../README.md)

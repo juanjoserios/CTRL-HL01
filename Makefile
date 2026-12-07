@@ -1,4 +1,5 @@
 CC := gcc
+PYTHON := python3
 
 CPPFLAGS := \
 	-Ifirmware/shared/thermostat/include \
@@ -25,9 +26,13 @@ CONSOLE_SOURCE := simulation/native-controller/src/console.c
 MAIN_SOURCE := simulation/native-controller/src/main.c
 SIMULATOR_BINARY := $(BUILD_DIR)/native_controller
 
-.PHONY: all test test-thermostat test-simulator simulator clean
+JSONL_CONSOLE_SOURCE := simulation/native-controller/src/jsonl_console.c
+JSONL_MAIN_SOURCE := simulation/native-controller/src/jsonl_main.c
+JSONL_SIMULATOR_BINARY := $(BUILD_DIR)/native_controller_jsonl
 
-all: test $(SIMULATOR_BINARY)
+.PHONY: all test test-thermostat test-simulator test-jsonl simulator simulator-jsonl clean test-console
+
+all: test $(SIMULATOR_BINARY) $(JSONL_SIMULATOR_BINARY)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
@@ -54,16 +59,33 @@ $(SIMULATOR_BINARY): $(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
 		$(CONSOLE_SOURCE) $(MAIN_SOURCE) \
 		$(LDFLAGS) $(LDLIBS) -o $@
 
+$(JSONL_SIMULATOR_BINARY): $(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
+                              $(JSONL_CONSOLE_SOURCE) $(JSONL_MAIN_SOURCE) \
+                              $(THERMOSTAT_HEADER) $(SIMULATOR_HEADER) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) \
+		$(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
+		$(JSONL_CONSOLE_SOURCE) $(JSONL_MAIN_SOURCE) \
+		$(LDFLAGS) $(LDLIBS) -o $@
+
 test-thermostat: $(THERMOSTAT_TEST_BINARY)
 	./$(THERMOSTAT_TEST_BINARY)
 
 test-simulator: $(SIMULATOR_TEST_BINARY)
 	./$(SIMULATOR_TEST_BINARY)
 
-test: test-thermostat test-simulator
+test-jsonl: $(JSONL_SIMULATOR_BINARY) tests/integration/test_jsonl_protocol.py
+	$(PYTHON) tests/integration/test_jsonl_protocol.py
+
+test-console: $(SIMULATOR_BINARY) tests/integration/test_native_console.py
+	$(PYTHON) tests/integration/test_native_console.py
+
+test: test-thermostat test-simulator test-jsonl test-console
 
 simulator: $(SIMULATOR_BINARY)
 	./$(SIMULATOR_BINARY)
+
+simulator-jsonl: $(JSONL_SIMULATOR_BINARY)
+	./$(JSONL_SIMULATOR_BINARY)
 
 clean:
 	rm -rf $(BUILD_DIR)

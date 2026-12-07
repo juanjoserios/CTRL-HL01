@@ -11,7 +11,8 @@ typedef enum {
 typedef enum {
     THERMOSTAT_FAULT_NONE = 0,
     THERMOSTAT_FAULT_SENSOR_INVALID,
-    THERMOSTAT_FAULT_CONFIG_INVALID
+    THERMOSTAT_FAULT_CONFIG_INVALID,
+    THERMOSTAT_FAULT_MODE_INVALID
 } thermostat_fault_t;
 
 typedef struct {
@@ -33,6 +34,7 @@ typedef struct {
 
 typedef struct {
     bool relay_on;
+    bool manual_rearm_required;
 } thermostat_state_t;
 
 void thermostat_init(thermostat_state_t *state);

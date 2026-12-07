@@ -1,364 +1,498 @@
-# CTRL-HL01 - Development Roadmap
+# CTRL-HL01 - Hoja de ruta de desarrollo
 
-## 1. Purpose
+## 1. Propósito
 
-This document defines the development stages, deliverables, dependencies and acceptance criteria for CTRL-HL01.
+Este documento define las etapas de desarrollo, los entregables, las dependencias y los criterios de aceptación del proyecto CTRL-HL01.
 
-The roadmap distinguishes completed native software work from future embedded implementation and physical validation.
+La hoja de ruta distingue entre el software nativo implementado y validado, la integración de software realizada mediante simulación, la futura implementación embebida y la validación con hardware físico.
 
-## 2. Development methodology
+El objetivo es avanzar por etapas verificables, evitando considerar terminada una integración únicamente porque sus componentes compilan o funcionan de manera aislada.
 
-Each stage follows this workflow:
+## 2. Metodología de desarrollo
 
-1. Define scope.
-2. Implement the required functionality.
-3. Run automated tests.
-4. Compile with strict warnings.
-5. Perform functional validation.
-6. Review implementation and documentation.
-7. Record the result.
-8. Move to the next stage.
+Cada etapa sigue el siguiente procedimiento:
 
-A stage is not considered complete solely because its code compiles.
+1. Definir el alcance.
+2. Implementar la funcionalidad requerida.
+3. Ejecutar las pruebas automatizadas.
+4. Compilar con opciones estrictas de advertencias.
+5. Realizar la validación funcional.
+6. Revisar la implementación y la documentación.
+7. Registrar los resultados.
+8. Avanzar a la siguiente etapa.
 
-Physical integration requires physical evidence.
+Una etapa no se considera completa únicamente porque su código compile.
 
-## 3. Stage 1 - Project structure
+Las integraciones físicas requieren evidencia obtenida mediante pruebas con hardware real.
 
-Status: COMPLETED.
+Las pruebas realizadas mediante simulación permiten validar el comportamiento del software, pero no sustituyen las verificaciones eléctricas y funcionales del dispositivo físico.
 
-Deliverables:
+---
 
-- Initial directory structure.
-- Git repository initialized.
+## 3. Etapa 1 - Estructura del proyecto
+
+**Estado: COMPLETADA.**
+
+### Entregables
+
+- Estructura inicial de directorios.
+- Repositorio Git inicializado.
 - Makefile.
-- Git ignore configuration.
-- Native compilation environment.
+- Configuración de exclusión de archivos mediante `.gitignore`.
+- Entorno de compilación nativo.
+
+### Criterios de aceptación
+
+- La estructura del proyecto está definida.
+- GCC y GNU Make están disponibles.
+- Los directorios de compilación están excluidos de Git.
+- Los objetivos de compilación están definidos.
+
+---
+
+## 4. Etapa 2 - Thermostat Core
+
+**Estado: IMPLEMENTADA Y PROBADA.**
+
+### Entregables
+
+- Implementación portable en C.
+- API pública.
+- Modo AUTO.
+- Modo MANUAL.
+- Histéresis.
+- Validación de configuración.
+- Validación de sensores.
+- Gestión de fallas.
+- Estado seguro ante condiciones inválidas.
+- Protección de rearme manual después de una falla del sensor.
+- Pruebas unitarias.
+
+### Validación
+
+- 98 verificaciones.
+- 0 fallos.
+- Compilación con opciones estrictas.
+- Sin advertencias del compilador.
+
+### Criterios de aceptación
+
+- El comportamiento del control coincide con los umbrales definidos.
+- Una lectura inválida del sensor fuerza el apagado del relé.
+- Las configuraciones inválidas son rechazadas.
+- Los modos de funcionamiento inválidos producen un estado seguro.
+- El rearme manual funciona después de recuperar el sensor.
+- El núcleo no depende de bibliotecas específicas de hardware.
+
+---
+
+## 5. Etapa 3 - Simulador nativo y protocolo JSONL
+
+**Estado: IMPLEMENTADOS Y PROBADOS.**
+
+### Entregables
+
+- Simulador nativo Linux.
+- Modelo térmico.
+- Consola interactiva tradicional.
+- Interfaz de comunicación JSONL.
+- Procesamiento y validación de comandos.
+- Validación de entradas.
+- Simulación de fallas y recuperación del sensor.
+- Funcionamiento AUTO y MANUAL.
+- Protección de rearme manual.
+- Modelo de potencia.
+- Acumulación de energía.
+- Restauración de energía acumulada.
+- Pruebas unitarias.
+- Pruebas de integración de las interfaces.
 
-Acceptance:
+### Validación
 
-- Project structure exists.
-- GCC and Make are available.
-- Build directories are excluded from Git.
+| Suite | Verificaciones / casos | Fallos |
+|---|---:|---:|
+| Simulador | 168 | 0 |
+| Integración JSONL | 5 | 0 |
+| Integración consola tradicional | 3 | 0 |
+| **Total de la etapa** | **176** | **0** |
+
+También se verificaron:
+
+- Comportamiento de refrigeración.
+- Comandos de temperatura objetivo.
+- Integración y restauración energética.
+- Entradas inválidas.
+- Límites del analizador.
+- Manejo de líneas demasiado largas.
+- Finalización mediante EOF.
+- Interbloqueo del sensor y rearme seguro.
+- Compilación nativa con opciones estrictas.
+
+### Criterios de aceptación
+
+- El simulador utiliza el Thermostat Core compartido.
+- Las transiciones de estado son reproducibles.
+- Los comandos inválidos no corrompen el estado del simulador.
+- Las condiciones de seguridad se mantienen durante la recuperación de fallas.
+- La potencia y la energía se calculan de manera independiente de los pasos térmicos.
+- Las dos interfaces funcionan correctamente.
+- La compilación se realiza con advertencias tratadas como errores.
+
+---
 
-## 4. Stage 2 - Thermostat Core
+## 6. Etapa 4 - Documentación y primera versión
 
-Status: IMPLEMENTED AND TESTED.
+**Estado: EN PROGRESO.**
 
-Deliverables:
+### Entregables
 
-- Portable C implementation.
-- Public API.
-- AUTO mode.
-- MANUAL mode.
-- Hysteresis.
-- Configuration validation.
-- Sensor validation.
-- Fault handling.
-- Unit tests.
+- README completo.
+- Documentación de arquitectura.
+- Documentación de diseño de hardware.
+- Documentación de diseño de software.
+- Hoja de ruta de desarrollo.
+- Revisión de consistencia del repositorio.
+- Verificación de referencias entre documentos.
+- Revisión de los estados de implementación.
 
-Validation:
+### Validación
 
-- 83 checks.
-- 0 failures.
-- Strict compiler flags.
-- No compiler warnings.
+- Revisar las referencias entre archivos.
+- Revisar las afirmaciones técnicas.
+- Confirmar qué funcionalidades están implementadas y cuáles permanecen pendientes.
+- Ejecutar la suite completa de pruebas.
+- Compilar los ejecutables nativos.
+- Verificar el formato de los cambios mediante Git.
+- Revisar los archivos modificados y no versionados.
 
-Acceptance:
+### Criterios de aceptación
 
-- Control behavior matches the defined thresholds.
-- Invalid sensor data forces OFF.
-- Invalid configurations are rejected.
-- Core has no dependency on hardware libraries.
+- La documentación coincide con la implementación.
+- Los estados pendientes están claramente identificados.
+- No se presentan pruebas simuladas como evidencia de funcionamiento físico.
+- Los resultados de pruebas están actualizados.
+- El repositorio está preparado para su primera versión.
+- Los cambios están revisados antes de realizar el primer commit de esta etapa.
 
-## 5. Stage 3 - Native simulator
+---
 
-Status: IMPLEMENTED AND TESTED.
+## 7. Etapa 5 - Abstracción de hardware
 
-Deliverables:
+**Estado: PENDIENTE.**
 
-- Native simulator.
-- Thermal model.
-- Console interface.
-- Command parsing.
-- Input validation.
-- Sensor fault simulation.
-- Manual and automatic operation.
-- Unit tests.
+### Alcance
 
-Validation:
+- Definir interfaces independientes del hardware.
+- Separar la adquisición de sensores de la lógica de control.
+- Separar las salidas del relé de las decisiones del controlador.
+- Definir la inicialización del controlador.
+- Definir la inicialización segura de las salidas.
+- Definir el manejo de fallas.
+- Preparar la integración del núcleo compartido.
+- Definir las responsabilidades de la aplicación STM32.
 
-- 78 checks.
-- 0 failures.
-- Functional command-line tests.
-- Invalid input tests.
-- Long-line handling.
-- EOF handling.
-- Native build.
+### Criterios de aceptación
 
-Combined test result:
+- Thermostat Core permanece portable.
+- El código específico del hardware está aislado.
+- El comportamiento de las salidas durante el arranque está definido.
+- Las interfaces pueden probarse independientemente.
+- La lógica de control no depende directamente de los periféricos.
 
-- 161 checks.
-- 0 failures.
+---
 
-Acceptance:
+## 8. Etapa 6 - Firmware STM32
 
-- Simulator uses the shared Thermostat Core.
-- State transitions are reproducible.
-- Invalid commands do not corrupt simulator state.
-- Build succeeds with strict compiler flags.
+**Estado: PENDIENTE.**
 
-## 6. Stage 4 - Documentation and initial release
+Hardware objetivo: STM32 Nucleo-F446RE.
 
-Status: IN PROGRESS.
+### Alcance
 
-Deliverables:
+- Configurar el proyecto STM32.
+- Configurar GPIO.
+- Configurar I2C.
+- Preparar la comunicación UART.
+- Integrar el controlador del sensor SHT31.
+- Integrar Thermostat Core.
+- Implementar la salida física del relé.
+- Implementar la gestión de fallas.
+- Definir la estrategia de watchdog.
+- Implementar la ejecución periódica del control.
+- Implementar la inicialización segura del hardware.
 
-- Complete README.
-- Architecture documentation.
-- Hardware design documentation.
-- Software design documentation.
-- Development roadmap.
-- Repository consistency review.
+### Criterios de aceptación
 
-Validation:
+- Los datos del sensor se adquieren correctamente.
+- Las mediciones son validadas.
+- La lógica de control se comporta de acuerdo con las pruebas nativas.
+- El relé sigue la salida del controlador.
+- Una falla del sensor fuerza el apagado del relé.
+- El control local funciona sin ESP32 ni Wi-Fi.
+- El comportamiento durante el arranque y el reinicio es seguro.
+- Las pruebas físicas se realizan inicialmente con cargas de baja tensión DC.
 
-- Review file references.
-- Review technical statements.
-- Confirm implemented versus pending status.
-- Run complete test suite.
-- Build native executable.
-- Check whitespace and Git changes.
+---
 
-Acceptance:
+## 9. Etapa 7 - Gateway ESP32-S3
+
+**Estado: PENDIENTE.**
+
+Hardware objetivo: ESP32-S3-DevKitC-1-N8R8.
+
+### Alcance
 
-- Documentation matches the implementation.
-- No unverified hardware claim is presented as fact.
-- Repository is ready for initial commit.
+- Configurar el proyecto ESP32.
+- Configurar Wi-Fi.
+- Configurar UART.
+- Definir el protocolo de comunicación física.
+- Implementar el análisis de mensajes.
+- Implementar el cliente MQTT.
+- Implementar mecanismos de reconexión.
+- Implementar el reenvío de comandos.
+- Implementar diagnósticos del gateway.
+- Gestionar errores de comunicación.
 
-## 7. Stage 5 - Hardware abstraction
+### Criterios de aceptación
 
-Status: PENDING.
+- La comunicación UART bidireccional funciona correctamente.
+- Los mensajes inválidos son rechazados de manera segura.
+- La reconexión Wi-Fi funciona.
+- La reconexión MQTT funciona.
+- Los comandos se reenvían al STM32 correctamente.
+- El reinicio del gateway no compromete el control local del STM32.
+- El gateway no modifica directamente el estado físico del relé.
 
-Scope:
-
-- Define hardware-independent application interfaces.
-- Separate sensor acquisition from control logic.
-- Separate relay output from control decisions.
-- Define controller initialization.
-- Define safe output initialization.
-- Define fault reporting.
-- Prepare shared core integration.
-
-Acceptance:
-
-- Thermostat Core remains portable.
-- Hardware-specific code is isolated.
-- Startup output behavior is defined.
-- Interfaces can be tested independently.
-
-## 8. Stage 6 - STM32 firmware
-
-Status: PENDING.
-
-Target: STM32 Nucleo-F446RE.
-
-Scope:
-
-- Configure STM32 development project.
-- Configure GPIO.
-- Configure I2C.
-- Configure UART.
-- Integrate SHT31 driver.
-- Integrate Thermostat Core.
-- Implement relay output.
-- Implement fault handling.
-- Implement watchdog strategy.
-- Implement periodic control execution.
-
-Acceptance:
-
-- Sensor data is acquired correctly.
-- Measurements are validated.
-- Control logic behaves as in native tests.
-- Relay follows controller output.
-- Sensor failure forces OFF.
-- Local control works without ESP32 or Wi-Fi.
-- Startup and reset behavior are safe.
-
-## 9. Stage 7 - ESP32 gateway
-
-Status: PENDING.
-
-Target: ESP32-S3-DevKitC-1-N8R8.
-
-Scope:
-
-- Configure ESP32 project.
-- Configure Wi-Fi.
-- Configure UART.
-- Define communication protocol.
-- Implement message parsing.
-- Implement MQTT client.
-- Implement reconnection.
-- Implement command forwarding.
-- Implement gateway diagnostics.
-
-Acceptance:
-
-- Bidirectional UART communication works.
-- Invalid messages are rejected safely.
-- Wi-Fi reconnection works.
-- MQTT reconnection works.
-- Gateway restart does not compromise local STM32 control.
-
-## 10. Stage 8 - MQTT infrastructure
-
-Status: PENDING.
-
-Scope:
-
-- Deploy Mosquitto.
-- Define topic hierarchy.
-- Define telemetry payloads.
-- Define command payloads.
-- Define acknowledgement payloads.
-- Configure authentication.
-- Validate with MQTTX.
-- Document broker configuration.
-
-Acceptance:
-
-- Telemetry can be published and consumed.
-- Commands reach the gateway.
-- Acknowledgements are observable.
-- Invalid payloads are rejected.
-- Broker disconnection does not interrupt local control.
-
-## 11. Stage 9 - HomeLab integration
-
-Status: PENDING.
-
-Scope:
-
-- Register CTRL-HL01 as a device.
-- Associate capabilities.
-- Map telemetry to measurements.
-- Map reported states.
-- Map command requests.
-- Process command events.
-- Persist data in PostgreSQL.
-- Expose data through the existing backend API.
-- Display device information in the frontend.
-
-Acceptance:
-
-- Device is represented using existing HomeLab entities.
-- Telemetry is persisted correctly.
-- Commands have traceable lifecycle states.
-- Reported state reflects controller feedback.
-- Frontend displays actual device measurements.
-- No duplicate device-management model is introduced.
-
-## 12. Stage 10 - Integrated validation
-
-Status: PENDING.
-
-Scope:
-
-- Sensor physical validation.
-- Relay electrical validation.
-- UART validation.
-- MQTT validation.
-- End-to-end HomeLab integration.
-- Power-cycle tests.
-- Network failure tests.
-- Gateway restart tests.
-- Controller restart tests.
-- Long-running stability tests.
-
-Acceptance:
-
-- Local control remains autonomous.
-- Sensor faults force a safe output.
-- Network failures do not disable local control.
-- Commands are acknowledged accurately.
-- Reported states correspond to controller output.
-- Recovery behavior is predictable.
-- Tests are documented and reproducible.
-
-## 13. Dependencies
+---
+
+## 10. Etapa 8 - Infraestructura MQTT
+
+**Estado: INTEGRACIÓN DE SOFTWARE VALIDADA; INTEGRACIÓN FÍSICA PENDIENTE.**
+
+### Trabajo validado
+
+- Utilización del broker Mosquitto.
+- Comunicación MQTT desde el bridge de software.
+- Publicación de telemetría.
+- Recepción y consumo de mensajes.
+- Integración con el consumidor MQTT del backend.
+- Procesamiento de comandos entre el bridge y el simulador.
+- Correlación de resultados de comandos.
+- Pruebas de continuidad dentro del entorno simulado.
+
+### Trabajo pendiente para hardware físico
+
+- Conectar el ESP32-S3 al broker.
+- Definir los topics definitivos de producción.
+- Definir los contratos físicos de telemetría.
+- Definir los contratos de comandos y confirmaciones.
+- Configurar autenticación y despliegue.
+- Validar la recuperación ante desconexiones del gateway.
+- Validar la comunicación MQTT con el dispositivo físico.
+
+### Criterios de aceptación
+
+- La telemetría puede publicarse y consumirse.
+- Los comandos llegan al gateway físico.
+- Las confirmaciones pueden observarse y correlacionarse.
+- Los mensajes inválidos son rechazados.
+- La desconexión del broker no interrumpe el control local.
+- La recuperación de comunicaciones no compromete el estado del controlador.
+
+---
+
+## 11. Etapa 9 - Integración con HomeLab
+
+**Estado: INTEGRACIÓN DE TELEMETRÍA VALIDADA CON SIMULADOR; IMPLEMENTACIÓN DE COMANDOS DE APLICACIÓN E INTEGRACIÓN FÍSICA PENDIENTES.**
+
+### Trabajo validado
+
+- Comunicación entre el simulador CTRL-HL01 y el bridge de software.
+- Integración con Mosquitto.
+- Consumo de telemetría por el backend.
+- Asociación de mediciones con las entidades existentes.
+- Persistencia de datos en PostgreSQL.
+- Consulta de información mediante la API existente.
+- Visualización de telemetría en el frontend.
+- Integración de la información energética simulada.
+- Comunicación de comandos desde el bridge hacia el simulador.
+
+### Trabajo pendiente
+
+- Completar el ciclo de vida de comandos en la aplicación.
+- Implementar o completar la API de negocio para comandos.
+- Integrar autorización y permisos de control.
+- Gestionar estados y eventos del ciclo de vida de los comandos.
+- Completar la vinculación de capabilities necesarias.
+- Incorporar el STM32 físico como fuente de telemetría.
+- Incorporar el ESP32-S3 como gateway físico.
+- Validar el flujo de comandos sobre el dispositivo real.
+
+### Criterios de aceptación
+
+- El dispositivo está representado mediante las entidades existentes de HomeLab.
+- La telemetría se persiste correctamente.
+- Los comandos poseen estados de ciclo de vida trazables.
+- El estado informado representa la respuesta del controlador.
+- El frontend muestra mediciones reales del dispositivo.
+- Los permisos se validan antes de ejecutar operaciones de control.
+- No se introduce un modelo paralelo de administración de dispositivos.
+- La integración física utiliza el mismo modelo de dominio.
+
+---
+
+## 12. Etapa 10 - Validación integral
+
+**Estado: PENDIENTE PARA HARDWARE FÍSICO.**
+
+### Alcance
+
+- Validación física del sensor.
+- Validación eléctrica del relé.
+- Validación de la comunicación UART.
+- Validación MQTT.
+- Integración completa con HomeLab.
+- Pruebas de pérdida y recuperación de alimentación.
+- Pruebas de fallas de red.
+- Pruebas de reinicio del gateway.
+- Pruebas de reinicio del controlador.
+- Pruebas de estabilidad prolongada.
+- Verificación de autonomía local.
+- Verificación de estados seguros.
+
+### Criterios de aceptación
+
+- El control local permanece autónomo.
+- Las fallas del sensor producen una salida segura.
+- Las fallas de red no deshabilitan el control local.
+- Los comandos se confirman correctamente.
+- Los estados informados corresponden a las salidas del controlador.
+- El comportamiento de recuperación es predecible.
+- Las pruebas están documentadas y pueden reproducirse.
+- La integración física funciona de extremo a extremo.
+
+---
+
+## 13. Dependencias entre etapas
+
+La siguiente secuencia representa las dependencias principales del desarrollo:
 
 ```text
-Stage 1
-   |
-   v
-Stage 2
-   |
-   v
-Stage 3
-   |
-   v
-Stage 4
-   |
-   v
-Stage 5
-   |
-   v
-Stage 6
-   |
-   +----------+
-   |          |
-   v          v
-Stage 7    Hardware
-   |       Validation
-   v          |
-Stage 8       |
-   |          |
-   +-----+----+
-         |
-         v
-      Stage 9
-         |
-         v
-      Stage 10
+Etapa 1 - Estructura del proyecto
+                |
+                v
+Etapa 2 - Thermostat Core
+                |
+                v
+Etapa 3 - Simulador y JSONL
+                |
+                v
+Etapa 4 - Documentación y primera versión
+                |
+                v
+Etapa 5 - Abstracción de hardware
+                |
+                v
+Etapa 6 - Firmware STM32
+                |
+                v
+Etapa 7 - Gateway ESP32-S3
+                |
+                v
+Etapa 8 - MQTT físico
+                |
+                v
+Etapa 9 - Integración física HomeLab
+                |
+                v
+Etapa 10 - Validación integral
 ```
 
-Some activities may overlap, but the acceptance criteria of each dependent stage must be satisfied before considering the complete system validated.
+La integración de software con HomeLab ya dispone de un camino independiente de hardware, validado mediante el simulador nativo:
 
-## 14. Release and Git policy
+```text
+Etapa 3 - Simulador y JSONL
+                |
+                v
+        Software Bridge
+                |
+                v
+       MQTT / Mosquitto
+                |
+                v
+       Backend HomeLab
+                |
+                v
+      PostgreSQL / API
+                |
+                v
+       Dashboard React
+```
 
-The initial repository commit will be created after:
+Este camino permite desarrollar y verificar el software mientras se prepara la implementación física.
 
-- Documentation review.
-- Full test execution.
-- Native build.
-- Git whitespace checks.
-- Repository status inspection.
+Algunas actividades pueden avanzar en paralelo, pero los criterios de aceptación de cada etapa dependiente deberán cumplirse antes de considerar validado el sistema completo.
 
-Subsequent commits should represent coherent development stages.
+---
 
-No stage should be marked complete without evidence.
+## 14. Política de versiones y Git
 
-## 15. Current project status
+El primer commit del repositorio se realizará después de completar:
 
-| Area | Status |
+- Revisión de la documentación.
+- Ejecución de todas las pruebas.
+- Compilación nativa.
+- Verificación de formato y espacios mediante Git.
+- Inspección del estado del repositorio.
+- Revisión de los archivos incluidos en la primera versión.
+
+Los commits posteriores deberán representar etapas de desarrollo coherentes.
+
+No se marcará una etapa como completada sin evidencia de implementación y validación.
+
+---
+
+## 15. Estado actual del proyecto
+
+| Área | Estado |
 |---|---|
-| Project structure | Complete |
-| Thermostat Core | Implemented and tested |
-| Native simulator | Implemented and tested |
-| Documentation | In progress |
-| Hardware abstraction | Pending |
-| STM32 firmware | Pending |
-| ESP32 firmware | Pending |
-| UART protocol | Pending |
-| MQTT infrastructure | Pending |
-| HomeLab integration | Pending |
-| Physical validation | Pending |
+| Estructura del proyecto | Completada |
+| Thermostat Core | Implementado y probado |
+| Simulador nativo | Implementado y probado |
+| Consola tradicional | Implementada y probada |
+| Protocolo JSONL | Implementado y probado |
+| Modelo de potencia y energía | Implementado y probado |
+| Integración MQTT de software | Validada con simulador |
+| Integración de telemetría HomeLab | Validada con simulador |
+| API de negocio para comandos | Pendiente |
+| Documentación | En progreso |
+| Abstracción de hardware | Pendiente |
+| Firmware STM32 | Pendiente |
+| Firmware ESP32-S3 | Pendiente |
+| Protocolo UART físico | Pendiente |
+| MQTT físico mediante ESP32 | Pendiente |
+| Integración física HomeLab | Pendiente |
+| Validación física | Pendiente |
 
-## 16. Related documentation
+### Resultados de validación del software nativo
 
-- [Architecture](architecture.md)
-- [Hardware Design](hardware-design.md)
-- [Software Design](software-design.md)
-- [Project README](../README.md)
+| Suite | Verificaciones / casos | Fallos |
+|---|---:|---:|
+| Thermostat Core | 98 | 0 |
+| Simulador | 168 | 0 |
+| Integración JSONL | 5 | 0 |
+| Integración consola tradicional | 3 | 0 |
+| **Total** | **274** | **0** |
+
+Los resultados corresponden al entorno nativo Linux.
+
+No representan pruebas de funcionamiento eléctrico, sensores físicos ni actuadores reales.
+
+---
+
+## 16. Documentación relacionada
+
+- [Arquitectura del sistema](architecture.md)
+- [Diseño de hardware](hardware-design.md)
+- [Diseño de software](software-design.md)
+- [README del proyecto](../README.md)

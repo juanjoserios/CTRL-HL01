@@ -1,310 +1,329 @@
-# CTRL-HL01 - Hardware Design
+# CTRL-HL01 - Diseño de hardware
 
-## 1. Purpose
+## 1. Propósito
 
-This document describes the planned hardware architecture, component responsibilities, electrical interfaces and safety requirements of CTRL-HL01.
+Este documento describe la arquitectura de hardware prevista, las responsabilidades de los componentes, las interfaces eléctricas y los requisitos de seguridad de CTRL-HL01.
 
-It distinguishes available components from components that are selected but not yet physically validated.
+Se distinguen los componentes disponibles de aquellos que fueron seleccionados pero todavía no se integraron ni validaron físicamente.
 
-## 2. Hardware inventory
+El diseño actual define una arquitectura objetivo. Las asignaciones de pines y las conexiones eléctricas deberán verificarse antes de realizar el montaje físico.
 
-### 2.1 Main controller
+## 2. Inventario de hardware
+
+### 2.1. Controlador principal
 
 **STM32 Nucleo-F446RE**
 
-Role:
+Responsabilidades previstas:
 
-- Main controller.
-- Sensor acquisition.
-- Thermostat execution.
-- GPIO output management.
-- UART communication with ESP32.
-- Local fault handling.
+- Controlador principal.
+- Adquisición de sensores.
+- Ejecución del termostato.
+- Gestión de salidas GPIO.
+- Comunicación UART con ESP32.
+- Gestión local de fallas.
 
-### 2.2 Communication gateway
+### 2.2. Gateway de comunicación
 
 **ESP32-S3-DevKitC-1-N8R8**
 
-Role:
+Responsabilidades previstas:
 
-- Wi-Fi connectivity.
-- MQTT communication.
-- UART interface with STM32.
-- Remote command forwarding.
-- Telemetry transmission.
+- Conectividad Wi-Fi.
+- Comunicación MQTT.
+- Interfaz UART con STM32.
+- Reenvío de comandos remotos.
+- Transmisión de telemetría.
 
-### 2.3 Relay module
+### 2.3. Módulos de relés
 
-Available hardware:
+Hardware disponible:
 
-- Eight-channel relay module, 5 V.
-- Separate one-channel relay module, 5 V.
+- Módulo de relés de ocho canales, 5 V.
+- Módulo de relé independiente de un canal, 5 V.
 
-Initial design reserves one channel of the eight-channel module for the prototype.
+El diseño inicial reserva un canal del módulo de ocho relés para el prototipo.
 
-The remaining channels are not part of the initial implementation.
+Los canales restantes no forman parte de la implementación inicial.
 
-### 2.4 Sensor
+### 2.4. Sensor
 
-Selected sensor: SHT31.
+Sensor seleccionado: SHT31.
 
-Expected functions:
+Funciones previstas:
 
-- Temperature measurement.
-- Relative humidity measurement.
-- I2C communication.
+- Medición de temperatura.
+- Medición de humedad relativa.
+- Comunicación I2C.
 
-The sensor has not yet been physically integrated or validated.
+El sensor todavía no fue integrado ni validado físicamente.
 
-### 2.5 Other available equipment
+### 2.5. Otros elementos disponibles
 
-- Breadboard.
-- Jumper wires.
-- Multimeter.
-- Soldering equipment.
-- Available power supplies.
+- Protoboard.
+- Cables de conexión.
+- Multímetro.
+- Equipamiento de soldadura.
+- Fuentes de alimentación disponibles.
 
-Power supply ratings and final wiring arrangements must be verified before connection.
+Las especificaciones de las fuentes de alimentación y las conexiones definitivas deberán verificarse antes del montaje.
 
-## 3. Hardware architecture
+## 3. Arquitectura de hardware
 
 ```text
                  STM32 NUCLEO-F446RE
                 +--------------------+
                 |                    |
-       I2C -----| Sensor interface   |
-       GPIO ----| Relay control      |
-       UART ----| Communication      |
+       I2C -----| Interfaz de sensor |
+       GPIO ----| Control del relé   |
+       UART ----| Comunicación       |
                 |                    |
                 +--------------------+
                           |
                           | UART
                           |
                 +--------------------+
-                | ESP32-S3            |
-                | Wi-Fi / MQTT        |
+                | ESP32-S3           |
+                | Wi-Fi / MQTT       |
                 +--------------------+
                           |
-                       Network
+                       Red
                           |
-                    MQTT Broker
+                    Broker MQTT
 ```
 
-## 4. Sensor interface
+El STM32 será responsable del control local y de las salidas físicas.
+
+El ESP32-S3 será responsable de la conectividad y del intercambio de mensajes con HomeLab.
+
+La arquitectura deberá garantizar que una pérdida de comunicación no impida el funcionamiento autónomo del controlador.
+
+## 4. Interfaz del sensor
 
 ### SHT31
 
-The SHT31 is planned as the environmental sensor.
+El SHT31 fue seleccionado como sensor ambiental.
 
-Interface:
+Interfaz:
 
 - I2C.
 - SDA.
 - SCL.
-- Supply.
+- Alimentación.
 - GND.
 
-The planned logic supply is 3.3 V.
+La alimentación lógica prevista es de 3,3 V.
 
-### Preliminary STM32 pin assignment
+### Asignación preliminar de pines STM32
 
-| Function | STM32 pin | Status |
+| Función | Pin STM32 | Estado |
 |---|---|---|
-| I2C SDA | PB9 / D14 | Preliminary |
-| I2C SCL | PB8 / D15 | Preliminary |
-| UART TX | PA9 / D8 | Preliminary |
-| UART RX | PA10 / D2 | Preliminary |
-| Relay control | PB0 / A3 | Preliminary |
+| I2C SDA | PB9 / D14 | Preliminar |
+| I2C SCL | PB8 / D15 | Preliminar |
+| UART TX | PA9 / D8 | Preliminar |
+| UART RX | PA10 / D2 | Preliminar |
+| Control del relé | PB0 / A3 | Preliminar |
 
-These assignments are design candidates, not a finalized wiring specification.
+Estas asignaciones son candidatas de diseño y no constituyen una especificación definitiva de cableado.
 
-They must be checked against the Nucleo board revision, connector pinout, alternate-function mapping and firmware configuration before physical wiring.
+Antes de realizar conexiones físicas deberán verificarse:
 
-## 5. STM32 to ESP32 communication
+- Revisión de la placa Nucleo.
+- Distribución de pines de los conectores.
+- Funciones alternativas de los pines.
+- Configuración del firmware.
 
-The planned interface is UART.
+## 5. Comunicación entre STM32 y ESP32
 
-Preliminary ESP32-S3 assignment:
+La interfaz prevista es UART.
 
-| Function | GPIO |
+Asignación preliminar del ESP32-S3:
+
+| Función | GPIO |
 |---|---|
 | UART RX | GPIO17 |
 | UART TX | GPIO18 |
 
-The UART connection requires:
+La conexión UART requiere:
 
-- STM32 TX connected to ESP32 RX.
-- ESP32 TX connected to STM32 RX.
-- Compatible 3.3 V logic levels.
-- Common ground.
-- Defined baud rate.
-- Defined message framing.
-- Error detection and recovery strategy.
+- TX del STM32 conectado a RX del ESP32.
+- TX del ESP32 conectado a RX del STM32.
+- Niveles lógicos compatibles de 3,3 V.
+- Masa común.
+- Velocidad de transmisión definida.
+- Encuadre de mensajes definido.
+- Estrategia de detección y recuperación de errores.
 
-The final pin configuration must be validated against the specific ESP32-S3 board and firmware configuration.
+La configuración definitiva de pines deberá verificarse según la placa ESP32-S3 específica y la configuración del firmware.
 
-USART2 is intentionally avoided in the initial design because the Nucleo board uses it for the ST-LINK virtual COM interface.
+Se evita intencionalmente utilizar USART2 en el diseño inicial porque la placa Nucleo utiliza esa interfaz para el puerto COM virtual de ST-LINK.
 
-## 6. Relay interface
+## 6. Interfaz del módulo de relés
 
-### Confirmed functional behavior
+### 6.1. Comportamiento funcional informado
 
-According to the module specifications provided for this project:
+De acuerdo con las especificaciones del módulo proporcionadas para este proyecto:
 
-- INx = 5 V: HIGH, relay activated.
-- INx = 0 V: LOW, relay deactivated.
-- When activated, the relay coil is energized.
-- The NO contact closes against COM when activated.
+- INx = 5 V: nivel HIGH, relé activado.
+- INx = 0 V: nivel LOW, relé desactivado.
+- Cuando se activa, la bobina del relé se energiza.
+- El contacto NO se cierra contra COM cuando el relé está activado.
 
-The module is treated as active-HIGH at its input.
+Para el diseño se considera que el módulo tiene una entrada activa en HIGH.
 
-### Electrical compatibility
+Este comportamiento deberá verificarse sobre el módulo físico antes de conectarlo al microcontrolador.
 
-The STM32 GPIO operates at 3.3 V.
+### 6.2. Compatibilidad eléctrica
 
-The relay module uses a 5 V activation level according to its stated specifications.
+Los GPIO del STM32 operan con niveles lógicos de 3,3 V.
 
-Direct connection must not be assumed safe or reliable.
+Según las especificaciones informadas, el módulo de relés utiliza un nivel de activación de 5 V.
 
-Before selecting the final interface, verify:
+No debe suponerse que una conexión directa será segura o confiable.
 
-- Input circuit topology.
-- Input current requirements.
-- Actual HIGH recognition threshold.
-- Whether the input requires a 5 V signal.
-- Whether the module includes optocouplers or transistor stages.
-- Whether a JD-VCC supply arrangement exists.
-- Whether the module has a common ground requirement.
+Antes de seleccionar la interfaz definitiva deberán verificarse:
 
-A 74AHCT125 level translator has been considered as a possible interface.
+- Topología del circuito de entrada.
+- Requisitos de corriente de las entradas.
+- Umbral real de reconocimiento del nivel HIGH.
+- Necesidad de una señal de 5 V en la entrada.
+- Presencia de optoacopladores o etapas con transistores.
+- Existencia de una configuración de alimentación JD-VCC.
+- Necesidad de una masa común.
 
-Its suitability must be checked against the relay module's input current and electrical requirements. It is not yet an approved final design.
+Se consideró el uso de un adaptador de niveles 74AHCT125 como posible interfaz.
 
-### Safe default state
+Su compatibilidad deberá comprobarse según la corriente de entrada y los requisitos eléctricos del módulo de relés.
 
-The relay must remain deactivated during:
+Todavía no constituye un diseño definitivo aprobado.
 
-- Power-up.
-- STM32 reset.
-- GPIO initialization.
-- Firmware failure.
-- Invalid sensor conditions.
+### 6.3. Estado seguro por defecto
 
-A hardware-defined safe state must be designed and verified.
+El relé debe permanecer desactivado durante:
 
-A suitable external biasing arrangement may be required.
+- Encendido del sistema.
+- Reinicio del STM32.
+- Inicialización de GPIO.
+- Fallas del firmware.
+- Condiciones de sensor inválido.
 
-## 7. Relay contacts and prototype load
+Debe diseñarse y verificarse un estado seguro definido por hardware.
 
-The relay module is intended to switch a low-voltage DC test load.
+Podría ser necesario incorporar una disposición de polarización externa adecuada para garantizar dicho estado.
 
-The first physical demonstration will use a lamp or equivalent low-voltage load as a visual indicator.
+## 7. Contactos del relé y carga del prototipo
 
-The relay contact ratings published for the module do not authorize using those voltages in the prototype.
+El módulo de relés está destinado a controlar una carga de prueba de baja tensión DC.
 
-**No mains voltage will be connected on a breadboard.**
+La primera demostración física utilizará una lámpara u otra carga equivalente de baja tensión como indicador visual.
 
-Any future mains-voltage application requires a separate electrical safety design, suitable enclosure, insulation, clearances, protection and qualified installation.
+Las especificaciones nominales de los contactos del módulo no autorizan a utilizar esas tensiones en el prototipo.
 
-## 8. Power architecture
+**No se conectará tensión de red en una protoboard.**
 
-The final power distribution has not yet been defined.
+Cualquier aplicación futura con tensión de red requerirá un diseño de seguridad eléctrica independiente, con gabinete adecuado, aislamiento, distancias eléctricas, protecciones e instalación realizada por personal calificado.
 
-The design must consider:
+## 8. Arquitectura de alimentación
 
-- STM32 board supply requirements.
-- ESP32-S3 supply requirements.
-- Sensor supply.
-- Relay module supply.
-- Relay coil current.
-- Ground reference.
-- Startup current peaks.
-- Supply noise.
-- Decoupling.
-- Protection against incorrect polarity.
+La distribución definitiva de alimentación todavía no está definida.
 
-Do not assume that one available supply can power every module safely.
+El diseño deberá considerar:
 
-Measure and verify the power supply ratings before wiring.
+- Requisitos de alimentación de la placa STM32.
+- Requisitos de alimentación del ESP32-S3.
+- Alimentación del sensor.
+- Alimentación del módulo de relés.
+- Corriente de la bobina del relé.
+- Referencia de masa.
+- Picos de corriente durante el arranque.
+- Ruido en las fuentes de alimentación.
+- Desacoplamiento.
+- Protección contra polaridad incorrecta.
 
-## 9. Electrical safety requirements
+No debe suponerse que una única fuente disponible puede alimentar de manera segura todos los módulos.
 
-1. Never apply 5 V to a 3.3 V-only GPIO.
-2. Never connect relay inputs directly to MCU outputs without verifying compatibility.
-3. Verify common ground requirements.
-4. Verify supply voltage and current capacity.
-5. Keep mains voltage away from the breadboard prototype.
-6. Test the relay first without an external load.
-7. Confirm the OFF state during reset and startup.
-8. Verify the output state with a multimeter.
-9. Disconnect power before modifying wiring.
-10. Do not assume that an optocoupler guarantees complete isolation in every module configuration.
+Las especificaciones de las fuentes deberán medirse y verificarse antes de realizar el cableado.
 
-## 10. Planned hardware validation sequence
+## 9. Requisitos de seguridad eléctrica
 
-### Stage A - Power validation
+1. Nunca aplicar 5 V a un GPIO que admita exclusivamente 3,3 V.
+2. Nunca conectar entradas de relés directamente a salidas del microcontrolador sin verificar su compatibilidad.
+3. Verificar los requisitos de masa común.
+4. Verificar la tensión y la capacidad de corriente de las fuentes.
+5. Mantener la tensión de red alejada del prototipo montado sobre protoboard.
+6. Probar primero el relé sin una carga externa.
+7. Confirmar el estado APAGADO durante el reinicio y el arranque.
+8. Verificar el estado de las salidas utilizando un multímetro.
+9. Desconectar la alimentación antes de modificar el cableado.
+10. No asumir que la presencia de un optoacoplador garantiza aislamiento completo en cualquier configuración del módulo.
 
-- Inspect board labels.
-- Identify supply ratings.
-- Measure output voltages.
-- Verify ground references.
+## 10. Secuencia prevista de validación de hardware
 
-### Stage B - Sensor validation
+### Etapa A - Validación de alimentación
 
-- Connect SHT31.
-- Detect its I2C address.
-- Read temperature.
-- Read humidity.
-- Validate measurements.
+- Inspeccionar las etiquetas de las placas.
+- Identificar las especificaciones de las fuentes.
+- Medir las tensiones de salida.
+- Verificar las referencias de masa.
 
-### Stage C - Relay validation
+### Etapa B - Validación del sensor
 
-- Inspect input labels and module topology.
-- Verify input electrical requirements.
-- Determine the level adaptation circuit.
-- Test the relay without load.
-- Confirm ON and OFF behavior.
-- Confirm safe behavior during reset.
+- Conectar el SHT31.
+- Detectar su dirección I2C.
+- Leer temperatura.
+- Leer humedad.
+- Validar las mediciones obtenidas.
 
-### Stage D - UART validation
+### Etapa C - Validación del relé
 
-- Verify TX/RX wiring.
-- Establish serial communication.
-- Test bidirectional messages.
-- Test malformed messages and communication loss.
+- Inspeccionar las etiquetas y la topología del módulo.
+- Verificar los requisitos eléctricos de las entradas.
+- Determinar el circuito de adaptación de niveles.
+- Probar el relé sin carga.
+- Confirmar el comportamiento de encendido y apagado.
+- Confirmar el comportamiento seguro durante el reinicio.
 
-### Stage E - Integrated validation
+### Etapa D - Validación UART
 
-- Combine sensor, controller, relay and gateway.
-- Verify local control without Wi-Fi.
-- Verify behavior during gateway restart.
-- Verify behavior during broker disconnection.
+- Verificar las conexiones TX/RX.
+- Establecer comunicación serial.
+- Probar mensajes bidireccionales.
+- Probar mensajes malformados y pérdida de comunicación.
 
-## 11. Current status
+### Etapa E - Validación integrada
 
-Available:
+- Integrar sensor, controlador, relé y gateway.
+- Verificar el control local sin Wi-Fi.
+- Verificar el comportamiento durante el reinicio del gateway.
+- Verificar el comportamiento ante la desconexión del broker.
+
+## 11. Estado actual del hardware
+
+### Componentes disponibles
 
 - STM32 Nucleo-F446RE.
 - ESP32-S3-DevKitC-1-N8R8.
-- Relay modules.
-- Basic prototyping tools.
+- Módulos de relés.
+- Herramientas básicas de prototipado.
 
-Selected but not yet integrated:
+### Componentes seleccionados pero todavía no integrados
 
 - SHT31.
 
-Pending verification:
+### Verificaciones pendientes
 
-- Power supply specifications.
-- Relay input circuit.
-- Level adaptation.
-- Final GPIO assignments.
-- Physical wiring.
-- Complete hardware validation.
+- Especificaciones de las fuentes de alimentación.
+- Circuito de entrada del módulo de relés.
+- Adaptación de niveles lógicos.
+- Asignaciones definitivas de GPIO.
+- Cableado físico.
+- Validación completa del hardware.
 
-## 12. Related documentation
+La disponibilidad de los componentes no implica que estén integrados o validados eléctricamente.
 
-- [Architecture](architecture.md)
-- [Software Design](software-design.md)
-- [Development Roadmap](development-roadmap.md)
-- [Project README](../README.md)
+## 12. Documentación relacionada
+
+- [Arquitectura del sistema](architecture.md)
+- [Diseño de software](software-design.md)
+- [Hoja de ruta de desarrollo](development-roadmap.md)
+- [README del proyecto](../README.md)

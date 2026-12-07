@@ -1,25 +1,44 @@
-# CTRL-HL01 - Software Design
+# CTRL-HL01 - Diseño de software
 
-## 1. Purpose
+## 1. Propósito
 
-This document describes the software structure, control logic, interfaces, validation rules and testing strategy of CTRL-HL01.
+Este documento describe la estructura del software, la lógica de control, las interfaces, las reglas de validación y la estrategia de pruebas de CTRL-HL01.
 
-The software architecture is designed to separate platform-independent control logic from hardware-specific implementation.
+La arquitectura separa la lógica de control independiente de la plataforma de las implementaciones específicas de hardware.
 
-## 2. Software architecture
+El núcleo de control y el simulador nativo están implementados y probados en Linux. También se validó el flujo de integración de software con HomeLab utilizando el simulador nativo.
 
-The planned software structure has four principal areas:
+La integración con el hardware físico STM32 y ESP32-S3 permanece pendiente.
 
-1. Shared control logic.
-2. STM32 firmware.
-3. ESP32 gateway firmware.
-4. Native Linux simulation.
+## 2. Arquitectura de software
 
-The shared control logic is implemented in standard C and can be compiled independently of the embedded targets.
+La arquitectura del software está organizada en cuatro áreas principales:
+
+1. Lógica de control compartida.
+2. Firmware del controlador STM32.
+3. Firmware del gateway ESP32.
+4. Simulación nativa en Linux e interfaces de comunicación.
+
+La lógica de control compartida está implementada en C estándar y puede compilarse independientemente de los microcontroladores de destino.
+
+Estado actual de implementación:
+
+| Componente | Estado |
+|---|---|
+| Thermostat Core compartido | Implementado y probado |
+| Simulador térmico nativo | Implementado y probado |
+| Consola interactiva tradicional | Implementada y probada |
+| Interfaz de comunicación JSONL | Implementada y probada |
+| Bridge de software e integración MQTT | Validados con el simulador |
+| Integración con backend y dashboard HomeLab | Validada con el simulador |
+| Firmware STM32 | Pendiente |
+| Firmware ESP32-S3 | Pendiente |
+| Comunicación UART física | Pendiente |
+| Validación con hardware físico | Pendiente |
 
 ## 3. Thermostat Core
 
-Location:
+Ubicación:
 
 ```text
 firmware/shared/thermostat/
@@ -29,9 +48,9 @@ firmware/shared/thermostat/
     └── thermostat.c
 ```
 
-The Thermostat Core contains the control decision logic.
+El Thermostat Core contiene la lógica de decisión del controlador.
 
-It does not directly access:
+No accede directamente a:
 
 - GPIO.
 - I2C.
@@ -41,129 +60,181 @@ It does not directly access:
 - STM32 HAL.
 - ESP-IDF.
 
-This makes it reusable in the native simulator and future embedded firmware.
+Esto permite reutilizarlo en el simulador nativo y en futuros firmwares embebidos.
 
-## 4. Domain types
+El núcleo recibe una configuración, mediciones de entrada y solicitudes de funcionamiento. Evalúa las condiciones actuales y produce una salida de control.
+
+El simulador y los futuros adaptadores de hardware son responsables de adquirir las entradas y aplicar la salida resultante.
+
+## 4. Tipos y estructuras del dominio
 
 ### thermostat_mode_t
 
-Operating modes:
+Modos de funcionamiento:
 
-- THERMOSTAT_MODE_AUTO.
-- THERMOSTAT_MODE_MANUAL.
+- `THERMOSTAT_MODE_AUTO`.
+- `THERMOSTAT_MODE_MANUAL`.
 
 ### thermostat_fault_t
 
-Fault conditions:
+Condiciones de falla:
 
-- THERMOSTAT_FAULT_NONE.
-- THERMOSTAT_FAULT_SENSOR_INVALID.
-- THERMOSTAT_FAULT_CONFIG_INVALID.
+- `THERMOSTAT_FAULT_NONE`.
+- `THERMOSTAT_FAULT_SENSOR_INVALID`.
+- `THERMOSTAT_FAULT_CONFIG_INVALID`.
+- `THERMOSTAT_FAULT_MODE_INVALID`.
 
 ### thermostat_config_t
 
-Configuration:
+Configuración:
 
-- target_temperature_c.
-- differential_c.
+- `target_temperature_c`.
+- `differential_c`.
 
 ### thermostat_input_t
 
-Input data:
+Datos de entrada:
 
-- mode.
-- manual_relay_on.
-- sensor_valid.
-- temperature_c.
+- `mode`.
+- `manual_relay_on`.
+- `sensor_valid`.
+- `temperature_c`.
 
 ### thermostat_output_t
 
-Control result:
+Resultado del control:
 
-- relay_on.
-- fault.
+- `relay_on`.
+- `fault`.
 
 ### thermostat_state_t
 
-Persistent control state:
+Estado persistente del control:
 
-- relay_on.
+- `relay_on`.
+- `manual_rearm_required`.
 
-## 5. Thermostat algorithm
+El estado persistente permite conservar el comportamiento de histéresis y aplicar un mecanismo de rearme seguro después de una falla del sensor.
 
-Initial configuration:
+## 5. Algoritmo del termostato
 
-| Parameter | Value |
+Configuración inicial:
+
+| Parámetro | Valor |
 |---|---:|
-| Target temperature | 24 °C |
-| Differential | 1 °C |
-| Upper threshold | 25 °C |
-| Lower threshold | 23 °C |
+| Temperatura objetivo | 24 °C |
+| Diferencial | 1 °C |
+| Umbral superior | 25 °C |
+| Umbral inferior | 23 °C |
 
-For cooling control:
-
-```text
-If temperature >= 25 °C:
-    Relay ON
-
-If temperature <= 23 °C:
-    Relay OFF
-
-If 23 °C < temperature < 25 °C:
-    Preserve previous relay state
-```
-
-The previous state is maintained to provide hysteresis.
-
-## 6. Validation rules
-
-The core validates:
-
-- Null pointers.
-- Configuration parameters.
-- Operating mode.
-- Sensor validity.
-- Finite temperature values.
-- Sensor temperature range.
-
-Accepted temperature range:
+Para el control de refrigeración:
 
 ```text
--40 °C to 125 °C
+Si temperatura >= 25 °C:
+    Relé ENCENDIDO
+
+Si temperatura <= 23 °C:
+    Relé APAGADO
+
+Si 23 °C < temperatura < 25 °C:
+    Conservar el estado anterior del relé
 ```
 
-Configuration constraints:
+Se conserva el estado anterior para implementar la histéresis.
 
-- Target temperature must be within the accepted range.
-- Differential must be greater than zero.
-- Differential must not exceed 10 °C.
-- Calculated upper and lower thresholds must remain within the accepted range.
+### Modo AUTO
 
-NaN and infinite values are rejected.
+El controlador determina el estado del relé utilizando la temperatura actual y los umbrales configurados.
 
-## 7. Fault handling
+### Modo MANUAL
 
-### Invalid sensor
+El controlador sigue la solicitud manual de encendido o apagado del relé, siempre que las condiciones de seguridad permitan la activación.
 
-The controller:
+### Prioridad de seguridad
 
-- Reports THERMOSTAT_FAULT_SENSOR_INVALID.
-- Forces relay OFF.
-- Prevents manual activation while the sensor remains invalid.
+Las condiciones de seguridad tienen prioridad sobre el modo de funcionamiento.
 
-A successful processing result with a reported sensor fault is distinct from an invalid API invocation.
+Una falla del sensor fuerza el apagado del relé e impide su activación.
 
-### Invalid configuration or API input
+El control manual también incorpora un mecanismo de rearme seguro:
 
-Invalid configuration, invalid mode, null required arguments or invalid API state cause the operation to fail.
+1. Una falla del sensor fuerza el apagado del relé.
+2. El núcleo activa `manual_rearm_required`.
+3. La recuperación del sensor no restaura una solicitud manual que hubiera quedado activa.
+4. Una solicitud manual explícita de apagado elimina el requisito de rearme.
+5. Una solicitud manual posterior de encendido puede activar el relé si las demás condiciones son válidas.
 
-The implementation attempts to leave the output state safe whenever a valid output structure is available.
+Este mecanismo evita que una salida se reactive automáticamente después de recuperar el sensor.
 
-The exact return semantics are documented in the public API and tested in the unit suite.
+## 6. Reglas de validación
 
-## 8. Native simulator
+El núcleo valida:
 
-Location:
+- Punteros nulos.
+- Parámetros de configuración.
+- Modo de funcionamiento.
+- Validez del sensor.
+- Valores de temperatura finitos.
+- Rango admitido de temperatura del sensor.
+
+Rango de temperatura admitido:
+
+```text
+-40 °C a 125 °C
+```
+
+Restricciones de configuración:
+
+- La temperatura objetivo debe encontrarse dentro del rango admitido.
+- El diferencial debe ser mayor que cero.
+- El diferencial no debe superar los 10 °C.
+- Los umbrales superior e inferior calculados deben permanecer dentro del rango admitido.
+
+Los valores NaN e infinitos son rechazados.
+
+Un modo de funcionamiento inválido produce `THERMOSTAT_FAULT_MODE_INVALID` y fuerza el apagado del relé.
+
+Las invocaciones inválidas de la API y las fallas detectadas durante el funcionamiento tienen semánticas de retorno y diagnóstico diferentes.
+
+## 7. Gestión de fallas
+
+### Sensor inválido
+
+El controlador:
+
+- Informa `THERMOSTAT_FAULT_SENSOR_INVALID`.
+- Fuerza el apagado del relé.
+- Activa el requisito de rearme manual.
+- Impide la activación manual mientras el sensor permanezca inválido.
+- Impide la restauración automática de una solicitud manual que hubiera quedado activa después de recuperar el sensor.
+
+Un procesamiento ejecutado correctamente que informa una falla del sensor es diferente de una invocación inválida de la API.
+
+### Configuración inválida
+
+Una configuración inválida es rechazada.
+
+Cuando una configuración inválida impide el funcionamiento confiable del controlador, la salida debe permanecer en un estado seguro.
+
+### Modo de funcionamiento inválido
+
+Un modo de funcionamiento inválido:
+
+- Fuerza el apagado del relé.
+- Informa `THERMOSTAT_FAULT_MODE_INVALID`.
+- Devuelve un resultado de operación fallida.
+
+### Parámetros inválidos de la API
+
+Los argumentos obligatorios nulos y las invocaciones inválidas de la API producen un resultado de operación fallida.
+
+La implementación intenta mantener la salida en un estado seguro siempre que disponga de una estructura de salida válida.
+
+La semántica exacta de los valores de retorno está definida en la API pública y se verifica mediante las pruebas unitarias.
+
+## 8. Simulador nativo
+
+Ubicación:
 
 ```text
 simulation/native-controller/
@@ -172,192 +243,402 @@ simulation/native-controller/
 └── src/
     ├── main.c
     ├── console.c
+    ├── jsonl_console.c
+    ├── jsonl_main.c
     └── simulator.c
 ```
 
+El simulador nativo utiliza el Thermostat Core compartido y proporciona dos interfaces:
+
+- Consola interactiva tradicional.
+- Interfaz de comunicación JSONL.
+
 ### main.c
 
-Program entry point.
+Punto de entrada del programa de consola tradicional.
 
-Responsible for initialization and execution of the console interface.
+Responsable de inicializar y ejecutar la interfaz interactiva.
 
 ### console.c
 
-Responsible for:
+Responsable de:
 
-- Reading commands.
-- Parsing arguments.
-- Validating input.
-- Displaying status.
-- Showing help.
-- Handling EOF.
-- Rejecting oversized input.
+- Leer comandos.
+- Analizar argumentos.
+- Validar entradas.
+- Mostrar el estado.
+- Mostrar la ayuda.
+- Gestionar EOF.
+- Rechazar entradas demasiado largas.
+- Informar operaciones inválidas.
+
+### jsonl_main.c
+
+Punto de entrada de la interfaz JSONL.
+
+Inicializa el simulador y ejecuta el ciclo de procesamiento de mensajes JSONL.
+
+### jsonl_console.c
+
+Responsable de:
+
+- Procesar comandos de entrada compatibles con JSONL.
+- Validar identificadores de comandos remotos.
+- Validar tipos y valores de comandos.
+- Ejecutar operaciones remotas admitidas.
+- Publicar resultados de comandos.
+- Publicar instantáneas del estado del controlador.
+- Separar la salida del protocolo de los mensajes de diagnóstico.
+
+La salida estándar se reserva para los mensajes JSON. Los diagnósticos y la ayuda se escriben en la salida de error estándar.
 
 ### simulator.c
 
-Responsible for:
+Responsable de:
 
-- Simulator initialization.
-- Thermal model.
-- Controller execution.
-- Mode changes.
-- Manual relay requests.
-- Sensor fault simulation.
-- Temperature updates.
-- State accessors.
+- Inicialización del simulador.
+- Modelo térmico.
+- Ejecución del controlador.
+- Cambios de modo.
+- Solicitudes manuales del relé.
+- Simulación de fallas del sensor.
+- Actualizaciones de temperatura.
+- Configuración de potencia nominal.
+- Cálculo de potencia instantánea.
+- Acumulación de energía.
+- Restauración de energía.
+- Funciones de acceso al estado.
 
-## 9. Thermal simulation model
+## 9. Modelo de simulación térmica
 
-Default values:
+Valores predeterminados:
 
-| Parameter | Value |
+| Parámetro | Valor |
 |---|---:|
-| Initial temperature | 22.0 °C |
-| Target | 24.0 °C |
-| Differential | 1.0 °C |
-| Cooling step | 0.35 °C |
-| Heating step | 0.15 °C |
+| Temperatura ambiente inicial | 22,0 °C |
+| Temperatura objetivo | 24,0 °C |
+| Diferencial | 1,0 °C |
+| Refrigeración por paso | 0,35 °C |
+| Recuperación térmica por paso | 0,15 °C |
+| Potencia nominal inicial | 1000 W |
 
-For each simulation step:
+En cada paso de simulación:
 
-- The controller evaluates the current input.
-- The relay state is updated.
-- The simulated temperature changes according to the relay state.
-- The temperature is constrained to the supported range.
+1. El controlador evalúa las entradas actuales.
+2. Se actualiza el estado del relé.
+3. La temperatura simulada cambia según el estado del relé.
+4. La temperatura se mantiene dentro del rango admitido.
 
-The model is intentionally simple.
+Cuando el relé está ENCENDIDO, la temperatura simulada disminuye 0,35 °C por paso.
 
-It is used to validate control behavior, not to predict real room temperature or equipment performance.
+Cuando el relé está APAGADO, la temperatura simulada aumenta 0,15 °C por paso.
 
-## 10. Console interface
+El modelo es intencionalmente sencillo.
 
-Supported commands:
+Se utiliza para validar el comportamiento del control, no para predecir la temperatura real de una habitación ni el rendimiento de un equipo.
 
-| Command | Function |
-|---|---|
-| status | Display current state |
-| temp VALUE | Change simulated temperature |
-| mode auto | Select automatic mode |
-| mode manual | Select manual mode |
-| relay on | Request manual ON |
-| relay off | Request manual OFF |
-| sensor ok | Restore sensor validity |
-| sensor fault | Simulate sensor failure |
-| tick | Advance one simulation step |
-| tick N | Advance N steps |
-| help | Display help |
-| quit | Exit |
+## 10. Modelo de potencia y energía
 
-The parser rejects:
+El simulador incorpora un modelo simplificado de potencia y consumo energético.
 
-- Missing parameters.
-- Extra parameters.
-- Unknown commands.
-- Invalid numeric values.
-- NaN and infinity.
-- Out-of-range temperatures.
-- Step counts outside 1 to 1000.
-- Oversized input lines.
+### Potencia nominal
 
-EOF must terminate the program cleanly.
+La potencia nominal representa el consumo simulado del equipo controlado.
 
-## 11. Hardware abstraction strategy
+El valor inicial es de 1000 W.
 
-The future STM32 firmware must not mix control decisions with direct hardware access.
+El simulador valida el valor configurado y permite modificarlo durante la ejecución.
 
-The intended separation is:
+### Potencia instantánea
+
+La potencia instantánea se calcula a partir de la salida del controlador.
+
+Cuando el relé está activo y no existe una falla que fuerce el apagado:
 
 ```text
-STM32 Application
+instantaneous_power_watts = rated_power_watts
+```
+
+En cualquier otro caso:
+
+```text
+instantaneous_power_watts = 0
+```
+
+### Acumulación de energía
+
+La energía se acumula independientemente de los pasos de simulación térmica.
+
+La fórmula utilizada es:
+
+```text
+Energía (kWh) = Potencia (W) × Tiempo transcurrido (segundos) / 3.600.000
+```
+
+El simulador proporciona una operación explícita para avanzar el tiempo energético.
+
+Esta separación permite avanzar la simulación térmica y el tiempo transcurrido para el cálculo energético de manera independiente.
+
+### Restauración de energía
+
+El simulador permite restaurar un valor de energía acumulada.
+
+La operación valida que el valor sea finito y no negativo.
+
+La restauración de energía no modifica directamente el estado del relé ni la potencia instantánea.
+
+## 11. Interfaz de consola tradicional
+
+La consola tradicional proporciona una interfaz interactiva para probar y diagnosticar el controlador.
+
+Comandos disponibles:
+
+| Comando | Función |
+|---|---|
+| `status` | Mostrar el estado actual |
+| `temp VALUE` | Cambiar la temperatura ambiente simulada |
+| `target VALUE` | Cambiar la temperatura objetivo |
+| `rated WATTS` | Configurar la potencia nominal |
+| `advance SECONDS` | Avanzar el reloj energético |
+| `energy set KWH` | Restaurar la energía acumulada |
+| `mode auto` | Seleccionar el modo automático |
+| `mode manual` | Seleccionar el modo manual |
+| `relay on` | Solicitar encendido manual |
+| `relay off` | Solicitar apagado manual |
+| `sensor ok` | Recuperar la validez del sensor |
+| `sensor fault` | Simular una falla del sensor |
+| `tick` | Avanzar un paso de simulación térmica |
+| `tick N` | Avanzar N pasos de simulación térmica |
+| `help` | Mostrar la ayuda |
+| `quit` | Salir |
+
+Los comandos del relé requieren que el controlador esté en modo MANUAL.
+
+El interbloqueo de seguridad tiene prioridad sobre la activación manual.
+
+El analizador de comandos rechaza:
+
+- Parámetros faltantes.
+- Parámetros adicionales.
+- Comandos desconocidos.
+- Valores numéricos inválidos.
+- NaN e infinito.
+- Temperaturas fuera de rango.
+- Valores inválidos de potencia o energía.
+- Cantidades de pasos fuera del rango admitido.
+- Líneas de entrada demasiado largas.
+
+La recepción de EOF debe finalizar el programa correctamente.
+
+## 12. Interfaz de comunicación JSONL
+
+La interfaz JSONL proporciona un canal de comunicación estructurado entre el simulador nativo y los procesos externos.
+
+Está diseñada para permitir la integración automatizada sin depender de los microcontroladores físicos.
+
+### Entrada y salida
+
+La interfaz utiliza mensajes organizados por líneas.
+
+- La entrada estándar recibe comandos.
+- La salida estándar emite mensajes JSON.
+- La salida de error estándar recibe diagnósticos y mensajes de ayuda.
+- Cada mensaje de salida del protocolo ocupa una línea.
+
+La interfaz emite una instantánea inicial del estado y publica el estado actualizado después de ejecutar un comando remoto.
+
+### Formato de los comandos remotos
+
+Los comandos remotos utilizan la siguiente estructura:
+
+```text
+command <uuid> <type> <value>
+```
+
+Tipos de comandos admitidos:
+
+| Tipo de comando | Valor esperado |
+|---|---|
+| `SET_TARGET_TEMPERATURE` | Temperatura objetivo numérica |
+| `SET_THERMOSTAT_MODE` | `AUTO` o `MANUAL` |
+| `SET_RELAY` | `ON` u `OFF` |
+
+Ejemplo:
+
+```text
+command 550e8400-e29b-41d4-a716-446655440000 SET_TARGET_TEMPERATURE 20
+```
+
+### Procesamiento de comandos
+
+La interfaz:
+
+1. Analiza la línea del comando.
+2. Valida el UUID.
+3. Valida el tipo de comando.
+4. Valida el valor.
+5. Verifica los argumentos.
+6. Ejecuta la operación admitida del simulador.
+7. Emite el resultado del comando.
+8. Emite una instantánea actualizada del estado.
+
+Los valores inválidos y las operaciones no admitidas son rechazados.
+
+La interfaz también valida el tamaño de entrada y los límites del analizador.
+
+JSONL es un protocolo de software que se ejecuta en el equipo anfitrión. No es el protocolo UART físico previsto para la comunicación entre STM32 y ESP32-S3.
+
+## 13. Estrategia de abstracción de hardware
+
+El futuro firmware STM32 no debe mezclar las decisiones del controlador con el acceso directo al hardware.
+
+La separación prevista es:
+
+```text
+Aplicación STM32
        |
-       +---- Sensor Interface
+       +---- Interfaz de sensores
        |
        +---- Thermostat Core
        |
-       +---- Relay Output Interface
+       +---- Interfaz de salida del relé
        |
-       +---- UART Communication Interface
+       +---- Interfaz de comunicación UART
 ```
 
-The application will:
+La aplicación deberá:
 
-1. Acquire sensor data.
-2. Validate acquisition status.
-3. Build the Thermostat Core input.
-4. Execute the core.
-5. Apply the resulting output through the hardware interface.
-6. Report state and faults.
+1. Adquirir los datos del sensor.
+2. Validar el resultado de la adquisición.
+3. Construir las entradas del Thermostat Core.
+4. Ejecutar el núcleo.
+5. Aplicar la salida resultante mediante la interfaz de hardware.
+6. Informar el estado y las fallas.
 
-The hardware interface will be implemented using the STM32 platform libraries.
+La interfaz de hardware se implementará utilizando las bibliotecas de la plataforma STM32.
 
-The shared Thermostat Core will remain independent of those libraries.
+El Thermostat Core compartido seguirá siendo independiente de dichas bibliotecas.
 
-## 12. ESP32 gateway software
+La capa de abstracción de hardware y el firmware STM32 todavía no están implementados.
 
-The ESP32 firmware will manage:
+## 14. Software del gateway ESP32
+
+El futuro firmware ESP32 gestionará:
 
 - Wi-Fi.
-- MQTT client.
-- UART communication.
-- Message serialization and parsing.
-- Reconnection.
-- Gateway diagnostics.
-- Command forwarding.
+- Cliente MQTT.
+- Comunicación UART.
+- Serialización y análisis de mensajes.
+- Reconexión.
+- Diagnóstico del gateway.
+- Reenvío de comandos.
 
-It must not independently change the physical relay state.
+No debe modificar de manera independiente el estado físico del relé.
 
-Commands received over MQTT must be forwarded to the STM32 and acknowledged based on the controller's response.
+Los comandos recibidos mediante MQTT deberán reenviarse al STM32 y ser confirmados de acuerdo con la respuesta del controlador.
 
-## 13. Communication protocol
+La integración de software nativa ya permite validar la comunicación entre el simulador, el bridge y MQTT.
 
-The UART protocol is not implemented yet.
+Esto no reemplaza la futura implementación del firmware ESP32.
 
-Before implementation, define:
+## 15. Protocolos de comunicación
 
-- Message framing.
-- Message types.
-- Protocol version.
-- Sequence identifiers.
-- Payload structure.
-- Numeric representation.
-- Error reporting.
-- Timeout behavior.
-- Invalid-message handling.
-- Duplicate command handling.
+Es necesario distinguir dos interfaces de comunicación.
 
-The protocol should distinguish:
+### Interfaz JSONL nativa
 
-- Sensor telemetry.
-- Controller state.
-- Operating mode.
-- Remote command requests.
-- Command acknowledgements.
-- Fault reports.
-- Gateway diagnostics.
+Implementada.
 
-## 14. MQTT contract
+Permite que el simulador nativo intercambie comandos y mensajes de estado con procesos externos.
 
-MQTT topics and payloads are pending definition.
+Actualmente se utiliza como interfaz entre el simulador nativo y el bridge de software.
 
-The final contract should distinguish:
+### Protocolo UART físico
 
-- Device telemetry.
-- Reported state.
-- Command requests.
-- Command results.
-- Availability and diagnostics.
+Pendiente de implementación.
 
-The contract must map to HomeLab's existing Device, Capability, Measurement, Command and Command Event model.
+Antes de implementarlo se deberán definir:
 
-The backend remains responsible for application persistence and API exposure.
+- Encuadre de mensajes.
+- Tipos de mensajes.
+- Versión del protocolo.
+- Identificadores de secuencia.
+- Estructura de los datos.
+- Representación numérica.
+- Informe de errores.
+- Comportamiento ante tiempos de espera agotados.
+- Tratamiento de mensajes inválidos.
+- Tratamiento de comandos duplicados.
 
-## 15. Testing strategy
+El protocolo deberá distinguir:
 
-### Unit tests
+- Telemetría de sensores.
+- Estado del controlador.
+- Modo de funcionamiento.
+- Solicitudes de comandos remotos.
+- Confirmaciones de comandos.
+- Informes de fallas.
+- Diagnósticos del gateway.
 
-Test individual logic components independently.
+El protocolo UART físico deberá preservar las reglas de seguridad del controlador y no permitirá que el gateway omita el Thermostat Core.
 
-Current suites:
+## 16. Contrato MQTT e integración con HomeLab
+
+La integración de software nativa permitió validar la comunicación entre el simulador, el bridge de software, el broker MQTT y el backend de HomeLab.
+
+El flujo de software probado es:
+
+```text
+Simulador nativo
+       |
+      JSONL
+       |
+ Bridge de software
+       |
+      MQTT
+       |
+ Backend HomeLab
+       |
+   PostgreSQL
+       |
+      API
+       |
+ Dashboard React
+```
+
+La integración utiliza el modelo de dominio existente en HomeLab:
+
+- Device.
+- Capability.
+- Measurement.
+- Command.
+- Command Event.
+
+El backend sigue siendo responsable de la persistencia de la aplicación y de la exposición de la API.
+
+La integración de software permitió validar:
+
+- Publicación y consumo de telemetría mediante MQTT.
+- Persistencia de mediciones.
+- Acceso mediante la API a la información persistida.
+- Visualización en el dashboard.
+- Continuidad de la energía simulada.
+
+El bridge de comandos de software también gestiona el reenvío de comandos remotos y la correlación de sus resultados.
+
+La implementación física de MQTT mediante el ESP32-S3 permanece pendiente.
+
+La configuración definitiva de despliegue, la autenticación del gateway y la integración UART-MQTT física deberán completarse y validarse durante las etapas de integración de hardware.
+
+## 17. Estrategia de pruebas
+
+El proyecto combina pruebas unitarias en C y pruebas de integración en Python utilizando la biblioteca estándar.
+
+### Pruebas unitarias
+
+Permiten probar los componentes individuales de la lógica de manera independiente.
+
+Suites actuales:
 
 ```text
 tests/unit/
@@ -367,42 +648,90 @@ tests/unit/
     └── test_simulator.c
 ```
 
-### Integration tests
+La suite del Thermostat Core valida:
 
-Planned tests:
+- Funcionamiento AUTO.
+- Funcionamiento MANUAL.
+- Histéresis.
+- Validación de configuración.
+- Validación del sensor.
+- Gestión de fallas.
+- Comportamiento seguro de las salidas.
+- Rearme manual después de una falla del sensor.
 
-- Sensor interface with controller.
-- Controller with relay interface.
-- STM32 with ESP32 over UART.
-- ESP32 with MQTT broker.
-- Backend with MQTT messages.
+La suite del simulador valida:
 
-### Acceptance tests
+- Inicialización.
+- Modelo térmico.
+- Integración con el controlador.
+- Gestión de fallas del sensor.
+- Cálculo de potencia.
+- Acumulación de energía.
+- Restauración de energía.
+- Validación de entradas.
 
-Planned end-to-end scenarios:
+### Pruebas de integración
 
-- Automatic activation.
-- Automatic deactivation.
-- Hysteresis behavior.
-- Manual activation.
-- Manual deactivation.
-- Invalid sensor.
-- Sensor recovery.
-- Wi-Fi disconnection.
-- Broker disconnection.
-- Gateway restart.
-- STM32 restart.
-- HomeLab command acknowledgement.
+Pruebas de integración actuales:
 
-## 16. Build environment
+```text
+tests/integration/
+├── test_jsonl_protocol.py
+└── test_native_console.py
+```
 
-Current native environment:
+Las pruebas JSONL cubren:
 
-- GCC 13.3.0.
-- GNU Make 4.3.
-- Git 2.43.0.
+- Refrigeración automática y comandos de temperatura objetivo.
+- Integración y restauración de energía.
+- Entradas inválidas del analizador y EOF.
+- Valores inválidos y comandos no soportados.
+- Interbloqueo del sensor en modo manual y rearme seguro.
 
-Compiler flags:
+Las pruebas de la consola tradicional cubren:
+
+- Refrigeración, energía y recuperación segura del sensor.
+- Ayuda y documentación de los comandos energéticos.
+- Rechazo de comandos y límites del analizador.
+
+### Pruebas de integración con hardware
+
+Pendientes:
+
+- Interfaz del sensor con el controlador.
+- Controlador con interfaz del relé.
+- STM32 con ESP32 mediante UART.
+- ESP32 con broker MQTT.
+- Dispositivo físico con backend HomeLab.
+
+### Pruebas de aceptación física
+
+Pendientes:
+
+- Activación automática utilizando mediciones de sensores físicos.
+- Desactivación automática.
+- Comportamiento de histéresis.
+- Activación y desactivación manual.
+- Sensor inválido.
+- Recuperación del sensor.
+- Desconexión Wi-Fi.
+- Desconexión del broker.
+- Reinicio del gateway.
+- Reinicio del STM32.
+- Confirmación de comandos de HomeLab.
+- Autonomía local durante fallas de red.
+
+## 18. Entorno de compilación
+
+El proyecto utiliza:
+
+- GCC.
+- GNU Make.
+- Python 3.
+- C estándar C11.
+- Entorno de ejecución nativo Linux.
+
+Opciones del compilador:
 
 ```text
 -std=c11
@@ -412,49 +741,77 @@ Compiler flags:
 -Wpedantic
 ```
 
-## 17. Build commands
+Las advertencias se tratan como errores.
 
-Run all unit tests:
+## 19. Comandos de compilación y ejecución
+
+Ejecutar todas las pruebas:
 
 ```bash
 make clean
 make test
 ```
 
-Build simulator:
+Compilar todos los objetivos y ejecutar las pruebas:
+
+```bash
+make all
+```
+
+Compilar el simulador tradicional:
 
 ```bash
 make build/native_controller
 ```
 
-Run simulator:
+Ejecutar el simulador tradicional:
 
 ```bash
 make simulator
 ```
 
-Run individual suites:
+Compilar el simulador JSONL:
+
+```bash
+make build/native_controller_jsonl
+```
+
+Ejecutar el simulador JSONL:
+
+```bash
+make simulator-jsonl
+```
+
+Ejecutar suites individuales:
 
 ```bash
 make test-thermostat
 make test-simulator
+make test-jsonl
+make test-console
 ```
 
-## 18. Current validation results
+## 20. Resultados actuales de validación
 
-| Suite | Checks | Failures |
+Últimos resultados validados en el entorno nativo:
+
+| Suite | Checks / casos | Fallos |
 |---|---:|---:|
-| Thermostat Core | 83 | 0 |
-| Simulator | 78 | 0 |
-| Total | 161 | 0 |
+| Thermostat Core | 98 | 0 |
+| Simulador | 168 | 0 |
+| Integración JSONL | 5 | 0 |
+| Integración consola tradicional | 3 | 0 |
+| **Total** | **274** | **0** |
 
-The native build and test execution have been validated with warnings treated as errors.
+Los ejecutables C se compilan utilizando opciones estrictas de C11 y las advertencias se tratan como errores.
 
-These results do not represent physical hardware validation.
+Todas las suites informadas finalizaron correctamente.
 
-## 19. Related documentation
+Estos resultados representan la validación del software en Linux nativo. No representan una validación del hardware físico.
 
-- [Architecture](architecture.md)
-- [Hardware Design](hardware-design.md)
-- [Development Roadmap](development-roadmap.md)
-- [Project README](../README.md)
+## 21. Documentación relacionada
+
+- [Arquitectura](architecture.md)
+- [Diseño de hardware](hardware-design.md)
+- [Hoja de ruta de desarrollo](development-roadmap.md)
+- [README del proyecto](../README.md)

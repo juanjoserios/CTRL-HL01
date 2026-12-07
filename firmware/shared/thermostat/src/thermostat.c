@@ -14,6 +14,7 @@ void thermostat_init(thermostat_state_t *state)
     }
 
     state->relay_on = false;
+    state->manual_rearm_required = false;
 }
 
 bool thermostat_config_is_valid(
@@ -82,6 +83,7 @@ bool thermostat_step(
     if (input->mode != THERMOSTAT_MODE_AUTO &&
         input->mode != THERMOSTAT_MODE_MANUAL) {
         state->relay_on = false;
+        output->fault = THERMOSTAT_FAULT_MODE_INVALID;
         return false;
     }
 
@@ -90,12 +92,21 @@ bool thermostat_step(
         input->temperature_c < THERMOSTAT_MIN_TEMPERATURE_C ||
         input->temperature_c > THERMOSTAT_MAX_TEMPERATURE_C) {
         state->relay_on = false;
+        state->manual_rearm_required = true;
         output->fault = THERMOSTAT_FAULT_SENSOR_INVALID;
         return true;
     }
 
     if (input->mode == THERMOSTAT_MODE_MANUAL) {
-        state->relay_on = input->manual_relay_on;
+        if (state->manual_rearm_required) {
+            if (!input->manual_relay_on) {
+                state->manual_rearm_required = false;
+            }
+
+            state->relay_on = false;
+        } else {
+            state->relay_on = input->manual_relay_on;
+        }
     } else {
         const float upper_threshold =
             config->target_temperature_c + config->differential_c;

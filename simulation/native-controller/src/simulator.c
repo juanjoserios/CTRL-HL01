@@ -3,40 +3,69 @@
 #include <math.h>
 #include <stddef.h>
 
-#define SIMULATOR_DEFAULT_TARGET_C 24.0f
 #define SIMULATOR_DEFAULT_DIFFERENTIAL_C 1.0f
 #define SIMULATOR_DEFAULT_TEMPERATURE_C 22.0f
+#define SIMULATOR_DEFAULT_HUMIDITY_PERCENT 45.0f
 
 #define SIMULATOR_COOLING_STEP_C 0.35f
 #define SIMULATOR_HEATING_STEP_C 0.15f
 
 bool simulator_init(simulator_t *simulator)
 {
+    return simulator_init_with_config(
+        simulator,
+        SIMULATOR_DEFAULT_TARGET_TEMPERATURE_C,
+        THERMOSTAT_MODE_AUTO
+    );
+}
+
+bool simulator_init_with_config(
+    simulator_t *simulator,
+    float target_temperature_c,
+    thermostat_mode_t initial_mode
+)
+{
     if (simulator == NULL) {
         return false;
     }
 
-    simulator->config.target_temperature_c =
-        SIMULATOR_DEFAULT_TARGET_C;
+    *simulator = (simulator_t){0};
 
-    simulator->config.differential_c =
-        SIMULATOR_DEFAULT_DIFFERENTIAL_C;
+    simulated_sensor_init(
+        &simulator->sensor,
+        SIMULATOR_DEFAULT_TEMPERATURE_C,
+        SIMULATOR_DEFAULT_HUMIDITY_PERCENT
+    );
 
-    simulator->controller_input.mode = THERMOSTAT_MODE_AUTO;
-    simulator->controller_input.manual_relay_on = false;
-    simulator->controller_input.sensor_valid = true;
-    simulator->controller_input.temperature_c =
-        SIMULATOR_DEFAULT_TEMPERATURE_C;
-
-    thermostat_init(&simulator->controller_state);
-
-    simulator->controller_output.relay_on = false;
-    simulator->controller_output.fault = THERMOSTAT_FAULT_NONE;
+    simulated_relay_init(&simulator->relay);
 
     simulator->rated_power_watts =
         SIMULATOR_DEFAULT_RATED_POWER_WATTS;
-    simulator->instantaneous_power_watts = 0.0f;
-    simulator->energy_consumed_kwh = 0.0;
+
+    const thermostat_config_t config = {
+        .target_temperature_c = target_temperature_c,
+        .differential_c = SIMULATOR_DEFAULT_DIFFERENTIAL_C
+    };
+
+    const thermostat_sensor_interface_t sensor_interface = {
+        .context = &simulator->sensor,
+        .read_environment = simulated_sensor_read_environment
+    };
+
+    const thermostat_relay_interface_t relay_interface = {
+        .context = &simulator->relay,
+        .write_relay = simulated_relay_write
+    };
+
+    if (!thermostat_controller_init(
+            &simulator->controller,
+            &config,
+            initial_mode,
+            &sensor_interface,
+            &relay_interface
+        )) {
+        return false;
+    }
 
     return simulator_update(simulator);
 }
@@ -47,17 +76,15 @@ bool simulator_update(simulator_t *simulator)
         return false;
     }
 
-    const bool updated = thermostat_step(
-        &simulator->config,
-        &simulator->controller_input,
-        &simulator->controller_state,
-        &simulator->controller_output
-    );
+    const bool updated =
+        thermostat_controller_step(&simulator->controller);
 
+    /*
+     * Power follows the last accepted simulated relay state.
+     * The controller decision and actuator state are distinct.
+     */
     simulator->instantaneous_power_watts =
-        updated &&
-        simulator->controller_output.relay_on &&
-        simulator->controller_output.fault == THERMOSTAT_FAULT_NONE
+        simulator->relay.relay_on
             ? simulator->rated_power_watts
             : 0.0f;
 
@@ -76,7 +103,67 @@ bool simulator_set_temperature(
         return false;
     }
 
-    simulator->controller_input.temperature_c = temperature_c;
+    simulator->sensor.temperature_c = temperature_c;
+    return simulator_update(simulator);
+}
+
+bool simulator_set_humidity(
+    simulator_t *simulator,
+    float relative_humidity_percent
+)
+{
+    if (simulator == NULL ||
+        !isfinite(relative_humidity_percent) ||
+        relative_humidity_percent < 0.0f ||
+        relative_humidity_percent > 100.0f) {
+        return false;
+    }
+
+    simulator->sensor.relative_humidity_percent =
+        relative_humidity_percent;
+
+    return simulator_update(simulator);
+}
+
+bool simulator_set_measurement_validity(
+    simulator_t *simulator,
+    bool temperature_valid,
+    bool humidity_valid
+)
+{
+    if (simulator == NULL) {
+        return false;
+    }
+
+    simulator->sensor.temperature_valid = temperature_valid;
+    simulator->sensor.humidity_valid = humidity_valid;
+
+    return simulator_update(simulator);
+}
+
+bool simulator_set_temperature_valid(
+    simulator_t *simulator,
+    bool temperature_valid
+)
+{
+    if (simulator == NULL) {
+        return false;
+    }
+
+    simulator->sensor.temperature_valid = temperature_valid;
+    return simulator_update(simulator);
+}
+
+bool simulator_set_humidity_valid(
+    simulator_t *simulator,
+    bool humidity_valid
+)
+{
+    if (simulator == NULL) {
+        return false;
+    }
+
+    simulator->sensor.humidity_valid = humidity_valid;
     return simulator_update(simulator);
 }
 
@@ -89,14 +176,22 @@ bool simulator_set_target_temperature(
         return false;
     }
 
-    thermostat_config_t candidate = simulator->config;
+    thermostat_config_t candidate =
+        simulator->controller.config;
+
     candidate.target_temperature_c = target_temperature_c;
 
     if (!thermostat_config_is_valid(&candidate)) {
         return false;
     }
 
-    simulator->config = candidate;
+    if (!thermostat_controller_set_configuration(
+            &simulator->controller,
+            &candidate
+        )) {
+        return false;
+    }
+
     return simulator_update(simulator);
 }
 
@@ -175,12 +270,13 @@ bool simulator_set_mode(
 )
 {
     if (simulator == NULL ||
-        (mode != THERMOSTAT_MODE_AUTO &&
-         mode != THERMOSTAT_MODE_MANUAL)) {
+        !thermostat_controller_set_mode(
+            &simulator->controller,
+            mode
+        )) {
         return false;
     }
 
-    simulator->controller_input.mode = mode;
     return simulator_update(simulator);
 }
 
@@ -190,11 +286,13 @@ bool simulator_set_manual_relay(
 )
 {
     if (simulator == NULL ||
-        simulator->controller_input.mode != THERMOSTAT_MODE_MANUAL) {
+        !thermostat_controller_set_manual_relay(
+            &simulator->controller,
+            relay_on
+        )) {
         return false;
     }
 
-    simulator->controller_input.manual_relay_on = relay_on;
     return simulator_update(simulator);
 }
 
@@ -207,17 +305,47 @@ bool simulator_set_sensor_valid(
         return false;
     }
 
-    simulator->controller_input.sensor_valid = sensor_valid;
+    simulator->sensor.communication_available = sensor_valid;
+    return simulator_update(simulator);
+}
 
-    /*
-     * A sensor fault cancels any pending manual ON request.
-     * Recovery requires an explicit new manual command.
-     */
-    if (!sensor_valid) {
-        simulator->controller_input.manual_relay_on = false;
+bool simulator_set_relay_available(
+    simulator_t *simulator,
+    bool relay_available
+)
+{
+    if (simulator == NULL) {
+        return false;
     }
 
-    return simulator_update(simulator);
+    simulator->relay.available = relay_available;
+
+    if (!relay_available) {
+        return simulator_update(simulator);
+    }
+
+    /*
+     * Restoring availability does not clear the actuator fault.
+     * An explicit rearm operation is required.
+     */
+    return true;
+}
+
+bool simulator_rearm_actuator(simulator_t *simulator)
+{
+    if (simulator == NULL ||
+        !thermostat_controller_rearm_actuator(
+            &simulator->controller
+        )) {
+        return false;
+    }
+
+    simulator->instantaneous_power_watts =
+        simulator->relay.relay_on
+            ? simulator->rated_power_watts
+            : 0.0f;
+
+    return true;
 }
 
 bool simulator_tick(
@@ -231,28 +359,28 @@ bool simulator_tick(
         return false;
     }
 
-    for (unsigned int i = 0; i < steps; i++) {
+    for (unsigned int i = 0U; i < steps; i++) {
         if (!simulator_update(simulator)) {
             return false;
         }
 
-        if (simulator->controller_output.relay_on) {
-            simulator->controller_input.temperature_c -=
+        if (simulator->relay.relay_on) {
+            simulator->sensor.temperature_c -=
                 SIMULATOR_COOLING_STEP_C;
         } else {
-            simulator->controller_input.temperature_c +=
+            simulator->sensor.temperature_c +=
                 SIMULATOR_HEATING_STEP_C;
         }
 
-        if (simulator->controller_input.temperature_c <
+        if (simulator->sensor.temperature_c <
             SIMULATOR_MIN_TEMPERATURE_C) {
-            simulator->controller_input.temperature_c =
+            simulator->sensor.temperature_c =
                 SIMULATOR_MIN_TEMPERATURE_C;
         }
 
-        if (simulator->controller_input.temperature_c >
+        if (simulator->sensor.temperature_c >
             SIMULATOR_MAX_TEMPERATURE_C) {
-            simulator->controller_input.temperature_c =
+            simulator->sensor.temperature_c =
                 SIMULATOR_MAX_TEMPERATURE_C;
         }
     }
@@ -264,19 +392,78 @@ const thermostat_config_t *simulator_get_config(
     const simulator_t *simulator
 )
 {
-    return simulator == NULL ? NULL : &simulator->config;
+    return simulator == NULL
+        ? NULL
+        : &simulator->controller.config;
 }
 
 const thermostat_input_t *simulator_get_input(
     const simulator_t *simulator
 )
 {
-    return simulator == NULL ? NULL : &simulator->controller_input;
+    return simulator == NULL
+        ? NULL
+        : &simulator->controller.input;
 }
 
 const thermostat_output_t *simulator_get_output(
     const simulator_t *simulator
 )
 {
-    return simulator == NULL ? NULL : &simulator->controller_output;
+    return simulator == NULL
+        ? NULL
+        : &simulator->controller.output;
+}
+
+bool simulator_get_relay_state(
+    const simulator_t *simulator
+)
+{
+    return simulator != NULL && simulator->relay.relay_on;
+}
+
+bool simulator_has_actuator_fault(
+    const simulator_t *simulator
+)
+{
+    return simulator != NULL &&
+        thermostat_controller_has_actuator_fault(
+            &simulator->controller
+        );
+}
+
+bool simulator_is_communication_available(
+    const simulator_t *simulator
+)
+{
+    return simulator != NULL &&
+        thermostat_controller_is_communication_available(
+            &simulator->controller
+        );
+}
+
+const thermostat_environment_sample_t *simulator_get_environment(
+    const simulator_t *simulator
+)
+{
+    if (simulator == NULL) {
+        return NULL;
+    }
+
+    return thermostat_controller_get_environment(
+        &simulator->controller
+    );
+}
+
+thermostat_controller_status_t simulator_get_controller_status(
+    const simulator_t *simulator
+)
+{
+    if (simulator == NULL) {
+        return THERMOSTAT_CONTROLLER_STATUS_INVALID_ARGUMENT;
+    }
+
+    return thermostat_controller_get_status(
+        &simulator->controller
+    );
 }

@@ -9,3 +9,8 @@
 .idea/
 __pycache__/
 *.py[cod]
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example

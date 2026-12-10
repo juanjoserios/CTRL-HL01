@@ -3,7 +3,8 @@ PYTHON := python3
 
 CPPFLAGS := \
 	-Ifirmware/shared/thermostat/include \
-	-Isimulation/native-controller/include
+	-Isimulation/native-controller/include \
+	-Ifirmware/shared/controller/include
 
 CFLAGS := -std=c11 -Wall -Wextra -Werror -Wpedantic
 LDFLAGS :=
@@ -19,6 +20,15 @@ THERMOSTAT_TEST_BINARY := $(BUILD_DIR)/test_thermostat
 
 SIMULATOR_SOURCE := simulation/native-controller/src/simulator.c
 SIMULATOR_HEADER := simulation/native-controller/include/simulator.h
+
+SIMULATED_SENSOR_SOURCE := simulation/native-controller/src/simulated_sensor.c
+SIMULATED_RELAY_SOURCE := simulation/native-controller/src/simulated_relay.c
+SIMULATED_HEADERS := simulation/native-controller/include/simulated_sensor.h simulation/native-controller/include/simulated_relay.h
+
+CONTROLLER_SOURCE := firmware/shared/controller/src/thermostat_controller.c
+CONTROLLER_HEADERS := firmware/shared/controller/include/thermostat_controller.h firmware/shared/controller/include/thermostat_io.h
+CONTROLLER_TEST_SOURCE := tests/unit/controller/test_controller.c
+CONTROLLER_TEST_BINARY := $(BUILD_DIR)/test_controller
 SIMULATOR_TEST_SOURCE := tests/unit/simulator/test_simulator.c
 SIMULATOR_TEST_BINARY := $(BUILD_DIR)/test_simulator
 
@@ -30,7 +40,7 @@ JSONL_CONSOLE_SOURCE := simulation/native-controller/src/jsonl_console.c
 JSONL_MAIN_SOURCE := simulation/native-controller/src/jsonl_main.c
 JSONL_SIMULATOR_BINARY := $(BUILD_DIR)/native_controller_jsonl
 
-.PHONY: all test test-thermostat test-simulator test-jsonl simulator simulator-jsonl clean test-console
+.PHONY: all test test-thermostat test-simulator test-controller test-jsonl simulator simulator-jsonl clean test-console
 
 all: test $(SIMULATOR_BINARY) $(JSONL_SIMULATOR_BINARY)
 
@@ -43,29 +53,38 @@ $(THERMOSTAT_TEST_BINARY): $(THERMOSTAT_SOURCE) $(THERMOSTAT_TEST_SOURCE) \
 		$(THERMOSTAT_SOURCE) $(THERMOSTAT_TEST_SOURCE) \
 		$(LDFLAGS) $(LDLIBS) -o $@
 
-$(SIMULATOR_TEST_BINARY): $(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
+$(SIMULATOR_TEST_BINARY): $(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) $(SIMULATOR_SOURCE) $(SIMULATED_SENSOR_SOURCE) $(SIMULATED_RELAY_SOURCE) \
                           $(SIMULATOR_TEST_SOURCE) \
-                          $(THERMOSTAT_HEADER) $(SIMULATOR_HEADER) | $(BUILD_DIR)
+                          $(THERMOSTAT_HEADER) $(SIMULATOR_HEADER) $(CONTROLLER_HEADERS) $(SIMULATED_HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) \
-		$(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
+		$(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) $(SIMULATOR_SOURCE) $(SIMULATED_SENSOR_SOURCE) $(SIMULATED_RELAY_SOURCE) \
 		$(SIMULATOR_TEST_SOURCE) \
 		$(LDFLAGS) $(LDLIBS) -o $@
 
-$(SIMULATOR_BINARY): $(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
+$(SIMULATOR_BINARY): $(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) $(SIMULATOR_SOURCE) $(SIMULATED_SENSOR_SOURCE) $(SIMULATED_RELAY_SOURCE) \
                      $(CONSOLE_SOURCE) $(MAIN_SOURCE) \
-                     $(THERMOSTAT_HEADER) $(SIMULATOR_HEADER) | $(BUILD_DIR)
+                     $(THERMOSTAT_HEADER) $(SIMULATOR_HEADER) $(CONTROLLER_HEADERS) $(SIMULATED_HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) \
-		$(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
+		$(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) $(SIMULATOR_SOURCE) $(SIMULATED_SENSOR_SOURCE) $(SIMULATED_RELAY_SOURCE) \
 		$(CONSOLE_SOURCE) $(MAIN_SOURCE) \
 		$(LDFLAGS) $(LDLIBS) -o $@
 
-$(JSONL_SIMULATOR_BINARY): $(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
+$(JSONL_SIMULATOR_BINARY): $(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) $(SIMULATOR_SOURCE) $(SIMULATED_SENSOR_SOURCE) $(SIMULATED_RELAY_SOURCE) \
                               $(JSONL_CONSOLE_SOURCE) $(JSONL_MAIN_SOURCE) \
-                              $(THERMOSTAT_HEADER) $(SIMULATOR_HEADER) | $(BUILD_DIR)
+                              $(THERMOSTAT_HEADER) $(SIMULATOR_HEADER) $(CONTROLLER_HEADERS) $(SIMULATED_HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) \
-		$(THERMOSTAT_SOURCE) $(SIMULATOR_SOURCE) \
+		$(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) $(SIMULATOR_SOURCE) $(SIMULATED_SENSOR_SOURCE) $(SIMULATED_RELAY_SOURCE) \
 		$(JSONL_CONSOLE_SOURCE) $(JSONL_MAIN_SOURCE) \
 		$(LDFLAGS) $(LDLIBS) -o $@
+
+$(CONTROLLER_TEST_BINARY): $(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) $(CONTROLLER_TEST_SOURCE) $(THERMOSTAT_HEADER) $(CONTROLLER_HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) \
+		$(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) \
+		$(CONTROLLER_TEST_SOURCE) \
+		$(LDFLAGS) $(LDLIBS) -o $@
+
+test-controller: $(CONTROLLER_TEST_BINARY)
+	./$(CONTROLLER_TEST_BINARY)
 
 test-thermostat: $(THERMOSTAT_TEST_BINARY)
 	./$(THERMOSTAT_TEST_BINARY)
@@ -79,7 +98,7 @@ test-jsonl: $(JSONL_SIMULATOR_BINARY) tests/integration/test_jsonl_protocol.py
 test-console: $(SIMULATOR_BINARY) tests/integration/test_native_console.py
 	$(PYTHON) tests/integration/test_native_console.py
 
-test: test-thermostat test-simulator test-jsonl test-console
+test: test-thermostat test-controller test-simulator test-jsonl test-console
 
 simulator: $(SIMULATOR_BINARY)
 	./$(SIMULATOR_BINARY)

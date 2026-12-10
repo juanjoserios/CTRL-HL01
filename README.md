@@ -3,7 +3,7 @@
 
 CTRL-HL01 es un proyecto de sistemas embebidos orientado al desarrollo de un controlador ambiental inteligente con regulación térmica local, adquisición de sensores, control de actuadores y conectividad IoT.
 
-El flujo de software ya fue integrado y validado con HomeLab utilizando el simulador nativo como fuente de telemetría y control. La integración con los microcontroladores físicos STM32/ESP32-S3 permanece pendiente.
+El Thermostat Core, las interfaces compartidas de entrada y salida, el controlador de aplicación y los adaptadores simulados están implementados y validados en Linux. El simulador expone temperatura y humedad mediante el protocolo JSONL versión 2, con validez independiente para cada medición. La integración anterior con HomeLab fue validada utilizando el contrato previo. La adaptación del bridge, MQTT, backend, persistencia, API y frontend al nuevo contrato JSONL v2 es la siguiente etapa de desarrollo. La implementación y validación física con STM32 y ESP32-S3 también permanecen pendientes.
 
 ---
 
@@ -132,27 +132,25 @@ No se utilizará tensión de red en protoboard.
 
 ---
 
-# 4. Thermostat Core
+# 4. Thermostat Core y controlador compartido
 
-El núcleo de control está implementado en C estándar y no depende de periféricos ni de una plataforma específica.
+El software de control está dividido en dos componentes: un núcleo de decisión portable y un controlador de aplicación que coordina la adquisición ambiental y la aplicación de las salidas.
+
+## 4.1. Thermostat Core
+
+El núcleo está implementado en C estándar y no depende de periféricos ni de una plataforma específica.
 
 Ubicación:
 
-```text
-firmware/shared/thermostat/
-├── include/
-│   └── thermostat.h
-└── src/
-    └── thermostat.c
-```
+    firmware/shared/thermostat/
+    ├── include/
+    │   └── thermostat.h
+    └── src/
+        └── thermostat.c
 
-Esta separación permite reutilizar exactamente la misma lógica en:
+Se reutiliza desde el simulador nativo y será reutilizado por el futuro firmware STM32.
 
-- Simulador nativo Linux.
-- Firmware STM32.
-- Futuras plataformas compatibles.
-
-## Configuración inicial
+### Configuración inicial
 
 | Parámetro | Valor |
 |---|---:|
@@ -161,9 +159,7 @@ Esta separación permite reutilizar exactamente la misma lógica en:
 | Encendido | 25 °C |
 | Apagado | 23 °C |
 
-## Histéresis
-
-El funcionamiento automático es el siguiente:
+### Histéresis
 
 | Temperatura | Estado del relé |
 |---|---|
@@ -171,117 +167,155 @@ El funcionamiento automático es el siguiente:
 | Entre 23 °C y 25 °C | Conserva estado anterior |
 | Menor o igual a 23 °C | OFF |
 
-La histéresis evita conmutaciones constantes cuando la temperatura se encuentra cerca del setpoint.
+### Seguridad
 
-## Modos de funcionamiento
+Una temperatura inválida fuerza el apagado del relé.
 
-### AUTO
+La recuperación del sensor no reactiva automáticamente una solicitud manual que hubiera quedado activa antes de la falla.
 
-El algoritmo controla automáticamente el relé utilizando la temperatura y los umbrales configurados.
+El núcleo rechaza temperaturas no finitas y valores fuera del rango de -40 °C a 125 °C.
 
-### MANUAL
+## 4.2. Interfaces compartidas de entrada y salida
 
-Permite solicitar el encendido o apagado del relé.
+Ubicación:
 
-### Seguridad ante fallos
+    firmware/shared/controller/
+    ├── include/
+    │   ├── thermostat_io.h
+    │   └── thermostat_controller.h
+    └── src/
+        └── thermostat_controller.c
 
-La seguridad tiene prioridad sobre el modo de funcionamiento.
+`thermostat_io.h` define interfaces independientes de la plataforma para el sensor ambiental y el relé.
 
-Ante un sensor inválido:
+`thermostat_controller.c` implementa el controlador de aplicación que coordina esas interfaces con Thermostat Core.
 
-- El relé se apaga.
-- Se informa el fallo.
-- No se permite activar la salida mientras persista el error.
-- Después de una falla, una solicitud manual que haya quedado activa no provoca un reencendido automático.
-- Se requiere un rearme manual explícito.
+### Muestra ambiental
 
-Se rechazan:
+El contrato representa temperatura y humedad relativa como mediciones independientes:
 
-- NaN.
-- Valores infinitos.
-- Temperaturas inferiores a -40 °C.
-- Temperaturas superiores a 125 °C.
+    typedef struct {
+        float temperature_c;
+        float relative_humidity_percent;
+        bool temperature_valid;
+        bool humidity_valid;
+    } thermostat_environment_sample_t;
 
-Las configuraciones inválidas también producen una salida segura.
+La interfaz `read_environment` distingue el resultado de la transacción de comunicación de la validez individual de las mediciones.
 
-## Diagnósticos del Thermostat Core
+- Si la comunicación falla, ambas mediciones se consideran inválidas.
+- Si la comunicación funciona, cada medición conserva su propio indicador de validez.
+- Una temperatura válida permite continuar el control térmico aunque la humedad sea inválida.
+- La humedad no se utiliza para decidir el encendido o apagado del termostato.
 
-Los estados de falla implementados son:
+El controlador valida los siguientes rangos:
 
-- `THERMOSTAT_FAULT_NONE`.
-- `THERMOSTAT_FAULT_SENSOR_INVALID`.
-- `THERMOSTAT_FAULT_CONFIG_INVALID`.
-- `THERMOSTAT_FAULT_MODE_INVALID`.
+| Medición | Rango admitido |
+|---|---:|
+| Temperatura | -40 a 125 °C |
+| Humedad relativa | 0 a 100 % |
 
-La detección de una falla y el resultado de la ejecución de una operación son conceptos diferentes. El núcleo puede procesar correctamente una entrada e informar que existe una condición de sensor inválido.
+Los valores no finitos también se rechazan.
+
+### Controlador de aplicación
+
+`thermostat_controller_t` mantiene la configuración, las entradas, la última muestra ambiental, el estado del núcleo, la salida de control y el estado de las interfaces.
+
+También informa:
+
+- Estado de comunicación con el sensor.
+- Estado de validez de temperatura.
+- Estado de validez de humedad.
+- Diagnóstico del controlador.
+- Fallas enclavadas del actuador.
+
+Una falla al aplicar la salida segura del relé activa un bloqueo del actuador.
+
+La recuperación de disponibilidad no elimina automáticamente ese bloqueo: se requiere una operación explícita de rearme.
+
+La salida calculada por el controlador no representa necesariamente una confirmación física del contacto del relé. La interfaz informa el resultado de la operación solicitada, pero todavía no incorpora realimentación eléctrica del contacto.
+
+### Límite de implementación
+
+Las interfaces y el controlador de aplicación están implementados y probados con adaptadores simulados en Linux.
+
+Todavía no existe una implementación STM32 HAL del SHT31 por I2C ni un driver físico del módulo de relé.
 
 ---
 
 # 5. Simulador nativo
 
-El simulador permite desarrollar, ejecutar y validar el Thermostat Core en Linux antes de disponer del hardware físico.
+El simulador permite desarrollar y validar el controlador en Linux antes de disponer del hardware físico.
 
-Se mantienen dos interfaces sobre el mismo núcleo y modelo de simulación:
-
-- Consola interactiva tradicional para operación y diagnóstico.
-- Protocolo JSONL para comunicación automatizada con procesos externos.
+Utiliza el mismo Thermostat Core y el mismo controlador de aplicación compartido. Las interfaces de sensor y relé se implementan mediante adaptadores simulados.
 
 ## Estructura
 
-```text
-simulation/native-controller/
-├── include/
-│   └── simulator.h
-└── src/
-    ├── main.c
-    ├── console.c
-    ├── jsonl_console.c
-    ├── jsonl_main.c
-    └── simulator.c
-```
+    firmware/shared/
+    ├── controller/
+    │   ├── include/
+    │   │   ├── thermostat_io.h
+    │   │   └── thermostat_controller.h
+    │   └── src/
+    │       └── thermostat_controller.c
+    └── thermostat/
+        ├── include/
+        │   └── thermostat.h
+        └── src/
+            └── thermostat.c
 
-## Responsabilidades
+    simulation/native-controller/
+    ├── include/
+    │   ├── simulated_sensor.h
+    │   ├── simulated_relay.h
+    │   └── simulator.h
+    └── src/
+        ├── simulated_sensor.c
+        ├── simulated_relay.c
+        ├── simulator.c
+        ├── console.c
+        ├── main.c
+        ├── jsonl_console.c
+        └── jsonl_main.c
 
-### simulator.c
+## 5.1. Sensor ambiental simulado
 
-Implementa el modelo térmico y utiliza el Thermostat Core.
+El sensor simulado mantiene:
 
-Permite:
+- Temperatura.
+- Humedad relativa.
+- Disponibilidad de comunicación.
+- Validez de temperatura.
+- Validez de humedad.
 
-- Inicializar el controlador y sus parámetros.
-- Cambiar temperatura y setpoint.
-- Configurar la potencia nominal.
-- Ejecutar pasos de simulación térmica.
-- Simular fallos y recuperación del sensor.
-- Calcular potencia instantánea.
-- Acumular y restaurar energía consumida.
+Los valores ambientales iniciales son 22 °C y 45 % de humedad relativa.
 
-### console.c y main.c
+La comunicación y la validez de cada medición pueden modificarse independientemente.
 
-Implementan la interfaz interactiva tradicional:
+Una falla de comunicación invalida ambas mediciones, mientras que una falla individual no invalida automáticamente la otra.
 
-- Entrada y validación de comandos.
-- Visualización del estado.
-- Mensajes de ayuda.
-- Rechazo de entradas inválidas.
-- Manejo de líneas demasiado largas.
-- Finalización del programa.
+El modelo térmico modifica la temperatura según el estado del relé. La humedad permanece estable salvo que se modifique explícitamente mediante la interfaz del simulador.
 
-### jsonl_console.c y jsonl_main.c
+## 5.2. Relé simulado
 
-Implementan la interfaz de comunicación por líneas JSON.
+El adaptador simulado implementa la interfaz de salida del controlador.
 
-- Cada mensaje de salida del protocolo ocupa una línea JSON.
-- La salida estándar se reserva para los mensajes del protocolo.
-- Los diagnósticos y la ayuda se envían por stderr.
-- Los comandos remotos se correlacionan mediante UUID.
-- Los resultados de los comandos y las instantáneas de estado se publican como mensajes JSON.
+Permite probar:
 
-## Parámetros del modelo térmico
+- Encendido y apagado.
+- Fallas al aplicar órdenes.
+- Intento de llevar la salida a estado seguro.
+- Bloqueo del actuador.
+- Recuperación y rearme explícito.
+
+El estado aceptado por el adaptador se mantiene separado de la decisión calculada por el controlador.
+
+## 5.3. Modelo térmico, potencia y energía
 
 | Parámetro | Valor |
 |---|---:|
-| Temperatura ambiente inicial | 22 °C |
+| Temperatura inicial | 22 °C |
+| Humedad inicial | 45 % |
 | Setpoint inicial | 24 °C |
 | Diferencial | 1 °C |
 | Refrigeración por paso con relé ON | 0,35 °C |
@@ -289,21 +323,11 @@ Implementan la interfaz de comunicación por líneas JSON.
 | Pasos máximos por comando | 1000 |
 | Potencia nominal inicial | 1000 W |
 
-El modelo es una simplificación para pruebas de software. No representa la dinámica térmica real de una habitación ni de un equipo de climatización.
+La potencia instantánea y la energía se calculan mediante modelos simplificados para pruebas de software.
 
-## Potencia y energía
+No representan el consumo ni la dinámica térmica real de un equipo.
 
-La potencia instantánea simulada corresponde a la potencia nominal cuando la salida está activa y no existe un fallo que fuerce el apagado.
-
-La energía se acumula mediante un reloj independiente de los pasos térmicos:
-
-```text
-Energía (kWh) = Potencia (W) × Tiempo (s) / 3.600.000
-```
-
-La separación permite avanzar la simulación térmica y el tiempo energético de manera independiente.
-
-La energía acumulada también puede restaurarse mediante el comando correspondiente, validando que el valor sea finito y no negativo.
+La energía acumulada se puede avanzar y restaurar independientemente de los pasos térmicos.
 
 ---
 
@@ -351,26 +375,65 @@ Después de una falla de sensor, una solicitud manual que había quedado activa 
 
 ## Protocolo JSONL
 
+La interfaz JSONL permite la comunicación automatizada entre el simulador y procesos externos.
+
+Es un protocolo de software que se ejecuta en Linux; no es el protocolo UART físico previsto para STM32 y ESP32-S3.
+
 Iniciar:
 
-```bash
-make simulator-jsonl
-```
+    make simulator-jsonl
 
 Compilar y ejecutar por separado:
 
-```bash
-make build/native_controller_jsonl
-./build/native_controller_jsonl
-```
+    make build/native_controller_jsonl
+    ./build/native_controller_jsonl
 
-La interfaz admite los comandos locales del simulador y comandos remotos con el siguiente formato:
+### Versión del contrato
 
-```text
-command <uuid> <tipo> <valor>
-```
+Las instantáneas de estado utilizan `schemaVersion: 2`.
 
-Tipos de comandos remotos implementados:
+| Campo | Significado |
+|---|---|
+| `temperatureC` | Temperatura medida o `null` si es inválida |
+| `temperatureValid` | Validez individual de temperatura |
+| `relativeHumidityPercent` | Humedad relativa medida o `null` si es inválida |
+| `humidityValid` | Validez individual de humedad |
+| `communicationAvailable` | Resultado de la última transacción de comunicación |
+| `sensorValid` | Campo conservado por compatibilidad; equivale a `temperatureValid` |
+| `targetTemperatureC` | Temperatura objetivo |
+| `mode` | Modo `AUTO` o `MANUAL` |
+| `relayOn` | Estado aceptado por el adaptador del relé simulado |
+| `actuatorFault` | Indica un bloqueo por falla del actuador |
+| `fault` | Diagnóstico del Thermostat Core |
+| `ratedPowerWatts` | Potencia nominal simulada |
+| `instantaneousPowerWatts` | Potencia instantánea simulada |
+| `energyConsumedKwh` | Energía acumulada |
+
+La validez individual no debe deducirse del estado de comunicación.
+
+Una transacción puede completarse correctamente y, aun así, una de las mediciones puede ser inválida.
+
+### Comandos ambientales de simulación
+
+| Comando | Función |
+|---|---|
+| `humidity 62.5` | Cambiar humedad relativa |
+| `temperature-valid fault` | Invalidar solamente temperatura |
+| `temperature-valid ok` | Recuperar validez de temperatura |
+| `humidity-valid fault` | Invalidar solamente humedad |
+| `humidity-valid ok` | Recuperar validez de humedad |
+| `sensor fault` | Simular una falla de comunicación |
+| `sensor ok` | Recuperar la comunicación |
+
+Los comandos `humidity` validan el rango de 0 a 100 %.
+
+### Comandos remotos
+
+Formato:
+
+    command <uuid> <tipo> <valor>
+
+Tipos admitidos:
 
 | Tipo | Valor esperado |
 |---|---|
@@ -378,13 +441,11 @@ Tipos de comandos remotos implementados:
 | `SET_THERMOSTAT_MODE` | `AUTO` o `MANUAL` |
 | `SET_RELAY` | `ON` u `OFF` |
 
-Ejemplo:
+Los resultados de los comandos y las instantáneas de estado son mensajes JSON independientes.
 
-```text
-command 550e8400-e29b-41d4-a716-446655440000 SET_TARGET_TEMPERATURE 20
-```
+El identificador UUID permite correlacionar el resultado de cada comando.
 
-El protocolo valida UUID, tipo de comando, valor, tamaño de entrada y argumentos. Los comandos no soportados o rechazados producen un resultado de error sin ejecutar una modificación inválida del controlador.
+La migración de HomeLab al contrato JSONL v2 todavía está pendiente. La integración anterior con HomeLab se validó mediante el simulador utilizando el contrato previo.
 
 ---
 
@@ -394,124 +455,131 @@ El proyecto combina pruebas unitarias en C y pruebas de integración en Python u
 
 ## Estructura
 
-```text
-tests/
-├── unit/
-│   ├── thermostat/
-│   │   └── test_thermostat.c
-│   └── simulator/
-│       └── test_simulator.c
-└── integration/
-    ├── test_jsonl_protocol.py
-    └── test_native_console.py
-```
+    tests/
+    ├── unit/
+    │   ├── thermostat/
+    │   │   └── test_thermostat.c
+    │   ├── controller/
+    │   │   └── test_controller.c
+    │   └── simulator/
+    │       └── test_simulator.c
+    └── integration/
+        ├── test_jsonl_protocol.py
+        └── test_native_console.py
 
 ## Ejecutar todas las pruebas
 
-```bash
-make clean
-make test
-```
+    make clean && make test
 
-## Ejecutar por separado
+Compilar todos los ejecutables y ejecutar todas las pruebas:
 
-```bash
-make test-thermostat
-make test-simulator
-make test-jsonl
-make test-console
-```
+    make clean && make all
+
+## Ejecutar suites individuales
+
+    make test-thermostat
+    make test-controller
+    make test-simulator
+    make test-jsonl
+    make test-console
 
 ## Compilar los ejecutables
 
-```bash
-make build/native_controller
-make build/native_controller_jsonl
-```
-
-## Compilar y probar todo
-
-```bash
-make all
-```
+    make build/native_controller
+    make build/native_controller_jsonl
 
 ## Resultado validado
+
+Última ejecución integral nativa registrada:
 
 | Suite | Checks / casos | Fallos |
 |---|---:|---:|
 | Thermostat Core | 98 | 0 |
-| Simulator | 168 | 0 |
-| Protocolo JSONL | 5 | 0 |
+| Thermostat Controller | 190 | 0 |
+| Simulator | 270 | 0 |
+| Integración JSONL v2 | 6 | 0 |
 | Consola tradicional | 3 | 0 |
-| **Total** | **274** | **0** |
+| **Total** | **567** | **0** |
 
 Compilación C realizada con:
 
-```text
--std=c11
--Wall
--Wextra
--Werror
--Wpedantic
-```
+    -std=c11
+    -Wall
+    -Wextra
+    -Werror
+    -Wpedantic
 
-Las pruebas cubren, entre otros aspectos:
+Las pruebas cubren:
 
 - Histéresis y modos de funcionamiento.
-- Validación de configuración y sensores.
-- Estado seguro ante fallos.
-- Rearme manual después de una falla de sensor.
+- Validación de configuración y temperatura.
+- Validez independiente de temperatura y humedad.
+- Fallas de comunicación y recuperación.
+- Interbloqueo y rearme seguro.
+- Fallas de escritura del relé y bloqueo del actuador.
 - Control térmico y simulación de potencia.
 - Integración y restauración de energía.
+- Contrato JSONL v2 y sus comandos ambientales.
 - Validación de comandos y entradas inválidas.
-- Protocolo JSONL, correlación de comandos y límites del parser.
-- Cierre correcto de las interfaces.
+- Límites del parser, EOF y líneas demasiado largas.
 
-Las pruebas corresponden al entorno nativo Linux. No representan todavía pruebas sobre hardware físico.
+Los resultados corresponden al entorno nativo Linux. No representan todavía pruebas de adquisición I2C, salidas GPIO ni comportamiento eléctrico con hardware físico.
 
 ---
 
 # 8. Estructura del proyecto
 
-```text
-CTRL-HL01/
-├── docs/
-│   ├── architecture.md
-│   ├── development-roadmap.md
-│   ├── hardware-design.md
-│   └── software-design.md
-├── firmware/
-│   └── shared/
-│       └── thermostat/
-│           ├── include/
-│           │   └── thermostat.h
-│           └── src/
-│               └── thermostat.c
-├── simulation/
-│   └── native-controller/
-│       ├── include/
-│       │   └── simulator.h
-│       └── src/
-│           ├── main.c
-│           ├── console.c
-│           ├── jsonl_console.c
-│           ├── jsonl_main.c
-│           └── simulator.c
-├── tests/
-│   ├── unit/
-│   │   ├── thermostat/
-│   │   │   └── test_thermostat.c
-│   │   └── simulator/
-│   │       └── test_simulator.c
-│   └── integration/
-│       ├── test_jsonl_protocol.py
-│       └── test_native_console.py
-├── .gitignore
-├── Makefile
-└── README.md
-```
+    CTRL-HL01/
+    ├── docs/
+    │   ├── architecture.md
+    │   ├── development-roadmap.md
+    │   ├── hardware-design.md
+    │   └── software-design.md
+    ├── firmware/
+    │   └── shared/
+    │       ├── controller/
+    │       │   ├── include/
+    │       │   │   ├── thermostat_io.h
+    │       │   │   └── thermostat_controller.h
+    │       │   └── src/
+    │       │       └── thermostat_controller.c
+    │       └── thermostat/
+    │           ├── include/
+    │           │   └── thermostat.h
+    │           └── src/
+    │               └── thermostat.c
+    ├── simulation/
+    │   └── native-controller/
+    │       ├── include/
+    │       │   ├── simulated_sensor.h
+    │       │   ├── simulated_relay.h
+    │       │   └── simulator.h
+    │       └── src/
+    │           ├── simulated_sensor.c
+    │           ├── simulated_relay.c
+    │           ├── simulator.c
+    │           ├── console.c
+    │           ├── main.c
+    │           ├── jsonl_console.c
+    │           └── jsonl_main.c
+    ├── tests/
+    │   ├── unit/
+    │   │   ├── thermostat/
+    │   │   │   └── test_thermostat.c
+    │   │   ├── controller/
+    │   │   │   └── test_controller.c
+    │   │   └── simulator/
+    │   │       └── test_simulator.c
+    │   └── integration/
+    │       ├── test_jsonl_protocol.py
+    │       └── test_native_console.py
+    ├── .gitignore
+    ├── Makefile
+    └── README.md
 
-La estructura describe los componentes actualmente implementados. El firmware específico de cada microcontrolador y las pruebas físicas se incorporarán en sus respectivas etapas.
+Esta estructura corresponde al software actualmente presente.
+
+Los drivers STM32, el firmware ESP32-S3 y el protocolo UART físico se incorporarán en sus respectivas etapas.
 
 ---
 
@@ -519,159 +587,126 @@ La estructura describe los componentes actualmente implementados. El firmware es
 
 ## Etapa 1 - Estructura del proyecto
 
-Estado: completada.
+Completada.
 
 - Estructura inicial.
 - Repositorio Git.
-- Makefile.
-- Entorno de compilación nativo.
+- Makefile y entorno nativo.
 
 ## Etapa 2 - Thermostat Core
 
-Estado: implementada y probada.
+Implementada y probada.
 
-- Control AUTO.
-- Control MANUAL.
+- Control AUTO y MANUAL.
 - Histéresis.
-- Validación de configuración y sensores.
-- Gestión de fallos.
-- Salida segura ante errores.
-- Rearme manual después de una falla de sensor.
-- Pruebas unitarias.
+- Validación de configuración y temperatura.
+- Gestión de fallas y estado seguro.
+- Rearme manual después de una falla del sensor.
 
-## Etapa 3 - Simulador nativo y protocolo JSONL
+## Etapa 3 - Simulador nativo y JSONL v2
 
-Estado: implementados y probados.
+Implementada y probada.
 
-- Modelo térmico.
-- Consola interactiva.
-- Protocolo JSONL.
-- Validación de comandos.
-- Manejo de entradas largas.
-- Control de potencia y energía.
-- Restauración de energía acumulada.
-- Interlock de seguridad y rearme manual.
+- Modelo térmico, potencia y energía.
+- Adaptadores simulados de sensor y relé.
+- Consola tradicional.
+- Protocolo JSONL versión 2.
+- Mediciones ambientales con validez independiente.
 - Pruebas unitarias y de integración.
 
 ## Etapa 4 - Documentación y primera versión
 
-Estado: en preparación.
+En revisión.
 
-- Actualización de documentación técnica.
-- Auditoría del repositorio.
+- Documentación técnica actualizada.
+- Auditoría de consistencia.
 - Validación integral.
-- Preparación de la primera versión.
-- Revisión previa al primer commit de esta etapa.
+- Preparación de la primera versión local.
 
-## Etapa 5 - Abstracción de hardware
+## Etapa 5 - Interfaces compartidas y controlador de aplicación
 
-Pendiente.
+Implementada y probada en Linux.
 
-- Definir interfaces HAL propias.
-- Separar lógica de periféricos.
-- Definir adquisición de sensores.
-- Definir interfaz de salida del relé.
-- Definir estados seguros durante inicialización y reset.
+- Contrato ambiental independiente de la plataforma.
+- Interfaz de lectura de temperatura y humedad.
+- Interfaz de escritura del relé.
+- Controlador de aplicación compartido.
+- Gestión de fallas de sensor y actuador.
+- Rearme explícito del actuador.
+- Adaptadores simulados.
 
-## Etapa 6 - Firmware STM32
+Esta etapa no equivale a disponer de drivers STM32 ni de hardware físico validado.
 
-Pendiente.
+## Etapa 6 - Adaptación de HomeLab al contrato JSONL v2
 
-- Configuración del proyecto STM32.
-- Integración del Thermostat Core.
-- Configuración GPIO.
-- Comunicación I2C.
-- Lectura del SHT31.
-- Control del relé.
-- Gestión de errores.
-- Watchdog.
-- Pruebas de firmware.
+Pendiente. Es la siguiente etapa de desarrollo.
 
-## Etapa 7 - Gateway ESP32-S3
+- Actualizar el bridge para reconocer `schemaVersion: 2`.
+- Transportar temperatura y humedad con validez independiente.
+- Mantener separado el estado de comunicación.
+- Adaptar capacidades y mediciones.
+- Actualizar mensajes MQTT y sus consumidores.
+- Adaptar validaciones y persistencia del backend.
+- Verificar representación y consulta mediante la API.
+- Incorporar los datos ambientales al frontend.
+- Actualizar las pruebas de integración de extremo a extremo.
 
-Pendiente para hardware físico.
+La integración anterior con el simulador ya había sido validada con el contrato previo. Esta etapa migra ese flujo al nuevo contrato.
 
-- Configuración del ESP32-S3.
-- UART bidireccional con STM32.
-- Protocolo de comunicación física.
-- Wi-Fi.
-- Reconexión.
-- Cliente MQTT en el gateway físico.
-- Diagnóstico de comunicaciones.
-
-El protocolo JSONL y el bridge de software ya permiten probar la integración sin depender del gateway físico.
-
-## Etapa 8 - Infraestructura MQTT
-
-Estado: infraestructura de software validada; integración física pendiente.
-
-- Broker Mosquitto utilizado en la integración de prueba.
-- Comunicación MQTT desde el bridge de software.
-- Publicación y recepción de mensajes.
-- Integración con el consumidor MQTT del backend.
-- Pruebas de continuidad y reconexión dentro del entorno simulado.
-
-Pendiente para la integración física:
-
-- Conexión del ESP32-S3 al broker.
-- Definición y validación del contrato UART/MQTT físico.
-- Autenticación y configuración de despliegue.
-- Pruebas de desconexión y recuperación del gateway físico.
-
-## Etapa 9 - Integración HomeLab
-
-Estado: integración de software validada con fuente simulada.
-
-Flujo validado:
-
-```text
-CTRL-HL01 Native Simulator
-          |
-         JSONL
-          |
-    Software Bridge
-          |
-         MQTT
-          |
-    HomeLab Backend
-          |
-      PostgreSQL
-          |
-         API
-          |
-    React Dashboard
-```
-
-Validaciones realizadas en el entorno de prueba:
-
-- Comunicación del simulador con el bridge.
-- Publicación y consumo de telemetría mediante MQTT.
-- Persistencia de mediciones.
-- Consulta de datos mediante la API.
-- Visualización de telemetría en el dashboard.
-- Continuidad de la información energética simulada.
-
-Pendiente:
-
-- Sustituir el simulador por el STM32 físico.
-- Incorporar el ESP32-S3 como gateway físico.
-- Validar las comunicaciones UART.
-- Validar sensores y actuadores reales.
-- Verificar la integración completa con el dispositivo físico.
-
-## Etapa 10 - Validación integral física
+## Etapa 7 - Firmware STM32
 
 Pendiente.
 
-- Pruebas de sensores físicos.
-- Pruebas de actuadores.
-- Pruebas de pérdida de Wi-Fi.
-- Pruebas de caída del broker.
-- Pruebas de reinicio del gateway.
-- Pruebas de reinicio del STM32.
-- Verificación de autonomía local.
-- Verificación de estados seguros.
-- Integración completa con HomeLab utilizando hardware real.
+- Configurar STM32 Nucleo-F446RE.
+- Implementar el adaptador I2C del SHT31.
+- Implementar el adaptador GPIO del relé.
+- Integrar el controlador de aplicación y Thermostat Core sin duplicar su lógica.
+- Configurar la ejecución periódica.
+- Validar arranque seguro, fallas y rearme.
+- Probar inicialmente con cargas de baja tensión DC.
+
+## Etapa 8 - Gateway ESP32-S3
+
+Pendiente.
+
+- Configurar Wi-Fi y UART.
+- Definir e implementar el protocolo físico STM32-ESP32-S3.
+- Implementar cliente MQTT.
+- Gestionar reconexión y diagnóstico.
+- Reenviar comandos y telemetría sin asumir autoridad sobre el control térmico.
+
+## Etapa 9 - Integración MQTT física
+
+Pendiente.
+
+- Conectar el gateway físico al broker.
+- Validar publicación y recepción de telemetría.
+- Validar el reenvío de comandos.
+- Verificar recuperación ante desconexiones.
+- Mantener la autonomía del controlador local.
+
+## Etapa 10 - Integración física con HomeLab
+
+Pendiente.
+
+- Incorporar el STM32 como fuente física de telemetría.
+- Incorporar el ESP32-S3 como gateway.
+- Integrar el protocolo UART con el gateway.
+- Validar los contratos MQTT físicos.
+- Verificar el ciclo de comandos y confirmaciones.
+- Comprobar permisos y autorización desde HomeLab.
+
+## Etapa 11 - Validación integral física
+
+Pendiente.
+
+- Verificar sensor, actuador, UART y MQTT.
+- Probar pérdida y recuperación de alimentación.
+- Probar fallas de red y reinicios.
+- Confirmar autonomía local.
+- Validar estados seguros y estabilidad prolongada.
+
+La simulación nativa no sustituye las pruebas eléctricas y funcionales del hardware.
 
 ---
 

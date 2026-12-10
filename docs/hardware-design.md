@@ -102,17 +102,33 @@ La arquitectura deberá garantizar que una pérdida de comunicación no impida e
 
 ### SHT31
 
-El SHT31 fue seleccionado como sensor ambiental.
+El SHT31 fue seleccionado como sensor ambiental para el prototipo.
 
-Interfaz:
+Funciones previstas:
 
-- I2C.
-- SDA.
-- SCL.
-- Alimentación.
-- GND.
+- Medición de temperatura.
+- Medición de humedad relativa.
+- Comunicación I2C.
+- Alimentación lógica prevista de 3,3 V.
 
-La alimentación lógica prevista es de 3,3 V.
+El sensor todavía no fue integrado ni validado físicamente.
+
+### Relación con la interfaz de software
+
+La capa compartida de software ya dispone de un contrato ambiental que recibe temperatura y humedad relativa como mediciones independientes.
+
+El callback de adquisición distingue el resultado de comunicación de la validez individual de cada medición.
+
+Comportamiento previsto para el adaptador físico:
+
+- Una transacción I2C fallida invalida ambas mediciones.
+- Una muestra recibida con temperatura inválida y humedad válida conserva la humedad.
+- Una muestra con humedad inválida y temperatura válida permite continuar el control térmico.
+- Los valores fuera de rango o no finitos son rechazados por el controlador compartido.
+
+El Thermostat Core utiliza la temperatura. La humedad se conserva para telemetría y supervisión, pero no interviene en la decisión térmica.
+
+Este contrato está implementado y probado con un sensor simulado. El driver físico I2C del SHT31 todavía está pendiente.
 
 ### Asignación preliminar de pines STM32
 
@@ -132,6 +148,8 @@ Antes de realizar conexiones físicas deberán verificarse:
 - Distribución de pines de los conectores.
 - Funciones alternativas de los pines.
 - Configuración del firmware.
+
+---
 
 ## 5. Comunicación entre STM32 y ESP32
 
@@ -169,7 +187,7 @@ De acuerdo con las especificaciones del módulo proporcionadas para este proyect
 - Cuando se activa, la bobina del relé se energiza.
 - El contacto NO se cierra contra COM cuando el relé está activado.
 
-Para el diseño se considera que el módulo tiene una entrada activa en HIGH.
+Para el diseño se considera inicialmente que el módulo tiene una entrada activa en HIGH.
 
 Este comportamiento deberá verificarse sobre el módulo físico antes de conectarlo al microcontrolador.
 
@@ -191,13 +209,21 @@ Antes de seleccionar la interfaz definitiva deberán verificarse:
 - Existencia de una configuración de alimentación JD-VCC.
 - Necesidad de una masa común.
 
-Se consideró el uso de un adaptador de niveles 74AHCT125 como posible interfaz.
-
-Su compatibilidad deberá comprobarse según la corriente de entrada y los requisitos eléctricos del módulo de relés.
+Se consideró el uso de un adaptador de niveles 74AHCT125 como posible interfaz. Su compatibilidad deberá comprobarse según la corriente de entrada y los requisitos eléctricos del módulo.
 
 Todavía no constituye un diseño definitivo aprobado.
 
-### 6.3. Estado seguro por defecto
+### 6.3. Estado de la interfaz de software
+
+La interfaz compartida del relé y el adaptador simulado están implementados y probados en Linux.
+
+El controlador distingue una solicitud de salida, el resultado de la escritura y un bloqueo por falla del actuador.
+
+La interfaz actual no proporciona realimentación física del contacto del relé.
+
+El driver GPIO físico, su adaptación eléctrica y la verificación del estado del contacto permanecen pendientes.
+
+### 6.4. Estado seguro por defecto
 
 El relé debe permanecer desactivado durante:
 
@@ -205,11 +231,14 @@ El relé debe permanecer desactivado durante:
 - Reinicio del STM32.
 - Inicialización de GPIO.
 - Fallas del firmware.
-- Condiciones de sensor inválido.
+- Condiciones de temperatura inválida.
+- Fallas al aplicar una orden de salida segura.
 
 Debe diseñarse y verificarse un estado seguro definido por hardware.
 
 Podría ser necesario incorporar una disposición de polarización externa adecuada para garantizar dicho estado.
+
+---
 
 ## 7. Contactos del relé y carga del prototipo
 
@@ -271,8 +300,10 @@ Las especificaciones de las fuentes deberán medirse y verificarse antes de real
 - Conectar el SHT31.
 - Detectar su dirección I2C.
 - Leer temperatura.
-- Leer humedad.
-- Validar las mediciones obtenidas.
+- Leer humedad relativa.
+- Comprobar validez independiente de cada medición.
+- Verificar la reacción ante una falla de comunicación.
+- Verificar rangos, valores no finitos y recuperación.
 
 ### Etapa C - Validación del relé
 
@@ -282,20 +313,25 @@ Las especificaciones de las fuentes deberán medirse y verificarse antes de real
 - Probar el relé sin carga.
 - Confirmar el comportamiento de encendido y apagado.
 - Confirmar el comportamiento seguro durante el reinicio.
+- Verificar las salidas con multímetro.
 
 ### Etapa D - Validación UART
 
-- Verificar las conexiones TX/RX.
+- Verificar conexiones TX/RX.
 - Establecer comunicación serial.
 - Probar mensajes bidireccionales.
 - Probar mensajes malformados y pérdida de comunicación.
+- Verificar límites y recuperación.
 
 ### Etapa E - Validación integrada
 
 - Integrar sensor, controlador, relé y gateway.
-- Verificar el control local sin Wi-Fi.
+- Verificar control local sin Wi-Fi.
 - Verificar el comportamiento durante el reinicio del gateway.
 - Verificar el comportamiento ante la desconexión del broker.
+- Confirmar que una falla de comunicación externa no deshabilita el control térmico local.
+
+---
 
 ## 11. Estado actual del hardware
 
@@ -308,18 +344,36 @@ Las especificaciones de las fuentes deberán medirse y verificarse antes de real
 
 ### Componentes seleccionados pero todavía no integrados
 
-- SHT31.
+- Sensor SHT31.
+
+### Software de abstracción implementado
+
+Se encuentran implementados en Linux:
+
+- Contrato compartido de muestra ambiental.
+- Indicadores de validez independientes para temperatura y humedad.
+- Interfaz de lectura del sensor.
+- Interfaz de escritura del relé.
+- Controlador de aplicación.
+- Adaptadores simulados de sensor y relé.
+
+Estos elementos prueban la separación entre lógica de control y acceso al hardware, pero no representan drivers físicos ni verificaciones eléctricas.
 
 ### Verificaciones pendientes
 
 - Especificaciones de las fuentes de alimentación.
+- Integración física del SHT31.
+- Implementación del driver I2C.
 - Circuito de entrada del módulo de relés.
 - Adaptación de niveles lógicos.
+- Implementación del driver GPIO.
 - Asignaciones definitivas de GPIO.
 - Cableado físico.
 - Validación completa del hardware.
 
 La disponibilidad de los componentes no implica que estén integrados o validados eléctricamente.
+
+---
 
 ## 12. Documentación relacionada
 

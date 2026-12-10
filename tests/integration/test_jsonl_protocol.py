@@ -8,14 +8,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SIMULATOR_BINARY = PROJECT_ROOT / "build" / "native_controller_jsonl"
 
 
-def run_simulator(input_data: str):
+def run_simulator(input_data: str, args=None):
     if not SIMULATOR_BINARY.is_file():
         raise AssertionError(
             f"No existe el ejecutable: {SIMULATOR_BINARY}"
         )
 
     process = subprocess.run(
-        [str(SIMULATOR_BINARY)],
+        [str(SIMULATOR_BINARY), *(args or [])],
         cwd=PROJECT_ROOT,
         input=input_data,
         capture_output=True,
@@ -75,6 +75,99 @@ def get_snapshots(events):
 
 
 class JsonlProtocolTests(unittest.TestCase):
+
+    def test_startup_configuration_auto_applies_before_first_snapshot(self):
+        _, events = run_simulator(
+            "quit\n",
+            [
+                "--initial-target-temperature",
+                "21",
+                "--initial-mode",
+                "AUTO",
+            ],
+        )
+
+        snapshots = get_snapshots(events)
+
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0]["temperatureC"], 22)
+        self.assertEqual(snapshots[0]["targetTemperatureC"], 21)
+        self.assertTrue(snapshots[0]["relayOn"])
+        self.assertEqual(
+            snapshots[0]["instantaneousPowerWatts"],
+            1000,
+        )
+
+    def test_startup_configuration_manual_starts_relay_off(self):
+        command_id = "55555555-5555-4555-8555-555555555555"
+
+        _, events = run_simulator(
+            f"command {command_id} SET_RELAY true\nquit\n",
+            [
+                "--initial-target-temperature",
+                "21",
+                "--initial-mode",
+                "MANUAL",
+            ],
+        )
+
+        results = get_results(events)
+        snapshots = get_snapshots(events)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(len(snapshots), 2)
+
+        self.assertEqual(snapshots[0]["targetTemperatureC"], 21)
+        self.assertFalse(snapshots[0]["relayOn"])
+        self.assertEqual(
+            snapshots[0]["instantaneousPowerWatts"],
+            0,
+        )
+
+        self.assertEqual(results[0]["status"], "ACKNOWLEDGED")
+        self.assertEqual(results[0]["reportedValue"], True)
+        self.assertTrue(snapshots[1]["relayOn"])
+
+    def test_invalid_startup_arguments_are_rejected(self):
+        invalid_arguments = [
+            ["--initial-target-temperature"],
+            ["--initial-mode"],
+            ["--initial-mode", "INVALID"],
+            ["--initial-target-temperature", "nan"],
+            ["--initial-target-temperature", "inf"],
+            ["--initial-target-temperature", "21xyz"],
+            ["--initial-target-temperature", "125"],
+            [
+                "--initial-target-temperature",
+                "21",
+                "--initial-target-temperature",
+                "22",
+            ],
+            [
+                "--initial-mode",
+                "AUTO",
+                "--initial-mode",
+                "MANUAL",
+            ],
+            ["--unknown-option"],
+        ]
+
+        for arguments in invalid_arguments:
+            with self.subTest(arguments=arguments):
+                process = subprocess.run(
+                    [str(SIMULATOR_BINARY), *arguments],
+                    cwd=PROJECT_ROOT,
+                    input="quit\n",
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+
+                self.assertNotEqual(process.returncode, 0)
+                self.assertEqual(process.stdout, "")
+                self.assertTrue(process.stderr.strip())
+
 
     def test_automatic_cooling_and_target_command(self):
         command_id = (
@@ -258,6 +351,108 @@ class JsonlProtocolTests(unittest.TestCase):
             1000,
         )
 
+    def test_environmental_snapshot_and_independent_validity(self):
+        commands = [
+            "humidity 62.5",
+            "temperature-valid fault",
+            "humidity-valid fault",
+            "temperature-valid ok",
+            "humidity-valid ok",
+            "sensor fault",
+            "sensor ok",
+            "status",
+        ]
+
+        _, events = run_simulator(
+            "\n".join(commands) + "\nquit\n"
+        )
+
+        results = get_results(events)
+        snapshots = get_snapshots(events)
+
+        self.assertEqual(len(results), 0)
+        self.assertEqual(len(snapshots), 9)
+
+        initial = snapshots[0]
+        self.assertEqual(initial["schemaVersion"], 2)
+        self.assertEqual(initial["temperatureC"], 22)
+        self.assertTrue(initial["temperatureValid"])
+        self.assertEqual(initial["relativeHumidityPercent"], 45)
+        self.assertTrue(initial["humidityValid"])
+        self.assertTrue(initial["communicationAvailable"])
+        self.assertTrue(initial["sensorValid"])
+
+        updated_humidity = snapshots[1]
+        self.assertEqual(
+            updated_humidity["relativeHumidityPercent"],
+            62.5,
+        )
+        self.assertTrue(updated_humidity["humidityValid"])
+
+        invalid_temperature = snapshots[2]
+        self.assertIsNone(invalid_temperature["temperatureC"])
+        self.assertFalse(invalid_temperature["temperatureValid"])
+        self.assertFalse(invalid_temperature["sensorValid"])
+        self.assertEqual(
+            invalid_temperature["relativeHumidityPercent"],
+            62.5,
+        )
+        self.assertTrue(invalid_temperature["humidityValid"])
+        self.assertTrue(invalid_temperature["communicationAvailable"])
+
+        invalid_both_measurements = snapshots[3]
+        self.assertIsNone(invalid_both_measurements["temperatureC"])
+        self.assertIsNone(
+            invalid_both_measurements["relativeHumidityPercent"]
+        )
+        self.assertFalse(invalid_both_measurements["temperatureValid"])
+        self.assertFalse(invalid_both_measurements["humidityValid"])
+        self.assertTrue(
+            invalid_both_measurements["communicationAvailable"]
+        )
+
+        recovered_temperature = snapshots[4]
+        self.assertEqual(recovered_temperature["temperatureC"], 22)
+        self.assertTrue(recovered_temperature["temperatureValid"])
+        self.assertIsNone(
+            recovered_temperature["relativeHumidityPercent"]
+        )
+        self.assertFalse(recovered_temperature["humidityValid"])
+        self.assertTrue(recovered_temperature["communicationAvailable"])
+
+        recovered_measurements = snapshots[5]
+        self.assertTrue(recovered_measurements["temperatureValid"])
+        self.assertTrue(recovered_measurements["humidityValid"])
+        self.assertEqual(
+            recovered_measurements["relativeHumidityPercent"],
+            62.5,
+        )
+        self.assertTrue(recovered_measurements["communicationAvailable"])
+
+        communication_failure = snapshots[6]
+        self.assertFalse(communication_failure["communicationAvailable"])
+        self.assertFalse(communication_failure["temperatureValid"])
+        self.assertFalse(communication_failure["humidityValid"])
+        self.assertFalse(communication_failure["sensorValid"])
+        self.assertIsNone(communication_failure["temperatureC"])
+        self.assertIsNone(
+            communication_failure["relativeHumidityPercent"]
+        )
+
+        communication_recovery = snapshots[7]
+        self.assertTrue(communication_recovery["communicationAvailable"])
+        self.assertTrue(communication_recovery["temperatureValid"])
+        self.assertTrue(communication_recovery["humidityValid"])
+        self.assertTrue(communication_recovery["sensorValid"])
+        self.assertEqual(communication_recovery["temperatureC"], 22)
+        self.assertEqual(
+            communication_recovery["relativeHumidityPercent"],
+            62.5,
+        )
+
+        self.assertEqual(snapshots[8], communication_recovery)
+
+
     def test_energy_integration_and_restoration(self):
         commands = [
             "mode manual",
@@ -345,7 +540,7 @@ class JsonlProtocolTests(unittest.TestCase):
 
         self.assertEqual(
             snapshots[1]["schemaVersion"],
-            1,
+            2,
         )
         self.assertFalse(snapshots[1]["relayOn"])
 

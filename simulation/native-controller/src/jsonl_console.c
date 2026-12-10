@@ -126,6 +126,10 @@ static bool parse_double(const char *text, double *value)
  * Emite exactamente una instantánea JSON por línea.
  * stdout queda reservado exclusivamente para el protocolo JSONL.
  */
+/*
+ * Emite exactamente una instantánea JSON por línea.
+ * stdout queda reservado exclusivamente para el protocolo JSONL.
+ */
 static void emit_snapshot(const simulator_t *simulator)
 {
     const thermostat_config_t *config =
@@ -137,34 +141,62 @@ static void emit_snapshot(const simulator_t *simulator)
     const thermostat_output_t *output =
         simulator_get_output(simulator);
 
-    if (config == NULL || input == NULL || output == NULL) {
+    const thermostat_environment_sample_t *environment =
+        simulator_get_environment(simulator);
+
+    if (config == NULL ||
+        input == NULL ||
+        output == NULL ||
+        environment == NULL) {
         fprintf(stderr, "No se pudo obtener el estado del simulador.\n");
         return;
     }
 
-    printf("{\"schemaVersion\":1,\"temperatureC\":");
+    const bool communication_available =
+        simulator_is_communication_available(simulator);
 
-    if (input->sensor_valid &&
-        isfinite(input->temperature_c)) {
-        printf("%.3f", input->temperature_c);
+    printf("{\"schemaVersion\":2,\"temperatureC\":");
+
+    if (environment->temperature_valid &&
+        isfinite(environment->temperature_c)) {
+        printf("%.3f", environment->temperature_c);
     } else {
         printf("null");
     }
 
     printf(
+        ",\"temperatureValid\":%s"
+        ",\"relativeHumidityPercent\":",
+        environment->temperature_valid ? "true" : "false"
+    );
+
+    if (environment->humidity_valid &&
+        isfinite(environment->relative_humidity_percent)) {
+        printf("%.3f", environment->relative_humidity_percent);
+    } else {
+        printf("null");
+    }
+
+    printf(
+        ",\"humidityValid\":%s"
+        ",\"communicationAvailable\":%s"
         ",\"sensorValid\":%s"
         ",\"targetTemperatureC\":%.3f"
         ",\"mode\":\"%s\""
         ",\"relayOn\":%s"
+        ",\"actuatorFault\":%s"
         ",\"fault\":\"%s\""
         ",\"ratedPowerWatts\":%.3f"
         ",\"instantaneousPowerWatts\":%.3f"
         ",\"energyConsumedKwh\":%.9f"
         "}\n",
+        environment->humidity_valid ? "true" : "false",
+        communication_available ? "true" : "false",
         input->sensor_valid ? "true" : "false",
         config->target_temperature_c,
         mode_name(input->mode),
-        output->relay_on ? "true" : "false",
+        simulator_get_relay_state(simulator) ? "true" : "false",
+        simulator_has_actuator_fault(simulator) ? "true" : "false",
         fault_name(output->fault),
         simulator->rated_power_watts,
         simulator->instantaneous_power_watts,
@@ -179,6 +211,9 @@ static void print_help(void)
     fprintf(stderr, "\nComandos disponibles:\n");
     fprintf(stderr, "  status          Estado actual\n");
     fprintf(stderr, "  temp <valor>    Cambiar temperatura\n");
+    fprintf(stderr, "  humidity <valor> Cambiar humedad relativa (0-100)\n");
+    fprintf(stderr, "  temperature-valid ok|fault Validez de temperatura\n");
+    fprintf(stderr, "  humidity-valid ok|fault Validez de humedad\n");
     fprintf(stderr, "  target <valor>  Cambiar temperatura objetivo\n");
     fprintf(stderr, "  rated <watts>   Configurar potencia nominal simulada\n");
     fprintf(stderr, "  advance <seg>   Avanzar reloj energetico\n");
@@ -614,6 +649,82 @@ static bool process_command(
             strcmp(argument, "on") == 0
         )) {
             fprintf(stderr, "No se pudo modificar el rele.\n");
+            return true;
+        }
+
+        emit_snapshot(simulator);
+        return true;
+    }
+
+    if (strcmp(command, "humidity") == 0) {
+        float humidity;
+
+        if (argument == NULL ||
+            extra != NULL ||
+            !parse_float(argument, &humidity) ||
+            !simulator_set_humidity(simulator, humidity)) {
+            fprintf(
+                stderr,
+                "Uso: humidity <valor entre 0 y 100>\n"
+            );
+            return true;
+        }
+
+        emit_snapshot(simulator);
+        return true;
+    }
+
+    if (strcmp(command, "temperature-valid") == 0) {
+        if (argument == NULL || extra != NULL) {
+            fprintf(
+                stderr,
+                "Uso: temperature-valid ok|fault\n"
+            );
+            return true;
+        }
+
+        bool valid;
+
+        if (strcmp(argument, "ok") == 0) {
+            valid = true;
+        } else if (strcmp(argument, "fault") == 0) {
+            valid = false;
+        } else {
+            fprintf(stderr, "Validez de temperatura desconocida.\n");
+            return true;
+        }
+
+        if (!simulator_set_temperature_valid(simulator, valid)) {
+            fprintf(stderr, "No se pudo actualizar la temperatura.\n");
+            return true;
+        }
+
+        emit_snapshot(simulator);
+        return true;
+    }
+
+    if (strcmp(command, "humidity-valid") == 0) {
+        if (argument == NULL || extra != NULL) {
+            fprintf(
+                stderr,
+                "Uso: humidity-valid ok|fault\n"
+            );
+            return true;
+        }
+
+        bool valid;
+
+        if (strcmp(argument, "ok") == 0) {
+            valid = true;
+        } else if (strcmp(argument, "fault") == 0) {
+            valid = false;
+        } else {
+            fprintf(stderr, "Validez de humedad desconocida.\n");
+            return true;
+        }
+
+        if (!simulator_set_humidity_valid(simulator, valid)) {
+            fprintf(stderr, "No se pudo actualizar la humedad.\n");
             return true;
         }
 

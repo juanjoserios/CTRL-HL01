@@ -353,40 +353,65 @@ La API de negocio y el flujo completo de autorización de comandos desde el fron
 
 ## 9. Integración con HomeLab
 
-La integración utiliza las entidades existentes del modelo de dominio:
+La integración utiliza las entidades existentes del modelo de dominio de HomeLab:
 
 - Device.
 - Capability.
 - Measurement.
 - Command.
 - Command Event.
-- Estado informado de una capability.
-- Estado deseado de una capability.
 
-El dispositivo expondrá mediante capabilities apropiadas:
+El dispositivo CTRL-HL01 expondrá mediante capabilities apropiadas:
 
 - Temperatura.
-- Humedad.
+- Humedad relativa.
 - Modo de funcionamiento.
 - Estado del relé.
+- Estado ambiental y diagnósticos pertinentes.
 
-Los identificadores definitivos de las capabilities y los contratos físicos MQTT deberán mantenerse alineados con el modelo de HomeLab.
+### 9.1. Integración de software anterior validada
 
-### 9.1. Integración de software validada
+El flujo de software anterior fue integrado y validado utilizando el simulador nativo como fuente de telemetría y control:
 
-Se validaron los siguientes aspectos utilizando el simulador:
+    Simulador CTRL-HL01
+           |
+          JSONL
+           |
+     Software Bridge
+           |
+          MQTT
+           |
+       Mosquitto
+           |
+     HomeLab Backend
+           |
+       PostgreSQL
+           |
+          API
+           |
+      React Dashboard
 
-- Comunicación JSONL entre el simulador y el bridge.
-- Publicación y recepción de telemetría mediante MQTT.
-- Consumo de telemetría por el backend.
-- Persistencia de mediciones en PostgreSQL.
-- Consulta de la información mediante la API REST.
-- Visualización de información en el dashboard React.
-- Persistencia y continuidad de la energía simulada.
+Se validaron la comunicación con el bridge, publicación y consumo MQTT, persistencia de mediciones, consulta mediante la API y visualización en el dashboard.
 
-También se implementó el bridge de comandos MQTT para el intercambio con el simulador, incluyendo validación, deduplicación, límites de comandos pendientes y correlación de resultados.
+Esta integración utilizó el contrato JSONL anterior a la versión 2.
 
-### 9.2. Integración física pendiente
+### 9.2. Nuevo contrato ambiental JSONL v2
+
+CTRL-HL01 ahora expone una muestra ambiental con validez independiente:
+
+- `temperatureC`
+- `temperatureValid`
+- `relativeHumidityPercent`
+- `humidityValid`
+- `communicationAvailable`
+
+El campo anterior `sensorValid` se conserva por compatibilidad y representa la validez de temperatura.
+
+La migración del bridge, los contratos MQTT, el backend, la persistencia, la API y el frontend al nuevo contrato todavía está pendiente.
+
+No se considera validada la integración HomeLab con JSONL v2 hasta completar y probar esa migración.
+
+### 9.3. Integración física pendiente
 
 Todavía se deberá:
 
@@ -395,69 +420,84 @@ Todavía se deberá:
 - Implementar y validar el protocolo UART.
 - Verificar la adquisición de sensores físicos.
 - Verificar el control de actuadores reales.
-- Validar el flujo completo de telemetría física.
-- Validar el flujo de comandos desde la aplicación.
+- Validar el flujo completo de telemetría y comandos físicos.
 - Verificar la continuidad del servicio ante fallas físicas y de comunicación.
+
+---
 
 ## 10. Límites y responsabilidades arquitectónicas
 
-El proyecto se divide en las siguientes responsabilidades:
+La arquitectura separa las decisiones de control, las interfaces de entrada y salida, los adaptadores de hardware y las responsabilidades de conectividad.
 
 | Capa | Responsabilidad | Estado |
 |---|---|---|
-| Thermostat Core | Decisiones de control | Implementado |
-| Abstracción de hardware | Periféricos físicos | Pendiente |
-| Aplicación STM32 | Orquestación del control local | Pendiente |
-| Gateway ESP32 | Comunicación de red | Pendiente |
-| Interfaz JSONL | Comunicación del simulador nativo | Implementada |
-| MQTT de software | Transporte de mensajes | Validado |
+| Thermostat Core | Decisiones de control | Implementado y probado |
+| Interfaces compartidas de E/S | Contratos de sensor y relé | Implementadas y probadas |
+| Controlador de aplicación | Orquestación de control, seguridad y adaptadores | Implementado y probado en Linux |
+| Adaptadores simulados | Sensor ambiental y relé simulados | Implementados y probados |
+| Drivers físicos STM32 | I2C, SHT31 y GPIO | Pendientes |
+| Firmware STM32 | Orquestación del control físico | Pendiente |
+| Gateway ESP32-S3 | Comunicación de red y UART | Pendiente |
+| Interfaz JSONL v2 | Comunicación del simulador nativo | Implementada y probada |
+| Bridge y MQTT de software | Transporte de la integración anterior | Validados con el contrato anterior |
+| Migración HomeLab a JSONL v2 | Adaptación de bridge, MQTT y backend | Pendiente |
 | MQTT físico | Comunicación del gateway real | Pendiente |
-| Backend HomeLab | Integración de aplicación | Integración de telemetría validada |
-| PostgreSQL | Persistencia de datos | Integrada y validada |
-| Frontend | Interacción y supervisión | Visualización de telemetría validada |
+| Validación física | Sensores, actuadores y autonomía | Pendiente |
 
-Cada capa debe respetar sus límites de responsabilidad.
+Las interfaces compartidas no equivalen a drivers físicos. Los adaptadores simulados permiten validar el contrato y el controlador en Linux, pero la adquisición I2C, la salida GPIO y sus condiciones eléctricas deberán implementarse y verificarse sobre el hardware real.
 
 El gateway no debe ejecutar decisiones térmicas y el backend no debe asumir autoridad directa sobre el estado eléctrico del actuador.
 
+---
+
 ## 11. Estado actual de implementación
 
-### Implementado y probado
+### Implementado y probado en Linux
 
 - Thermostat Core portable en C.
 - Control AUTO y MANUAL.
 - Histéresis.
-- Validación de configuración y sensores.
-- Gestión de fallas.
-- Salida segura ante sensor inválido.
-- Rearme manual después de una falla del sensor.
+- Validación de configuración y temperatura.
+- Contrato ambiental con temperatura y humedad independientes.
+- Interfaces compartidas de lectura ambiental y escritura del relé.
+- Controlador de aplicación compartido.
+- Gestión de fallas de sensor y actuador.
+- Rearme explícito del actuador.
+- Adaptadores simulados de sensor y relé.
 - Simulador térmico nativo Linux.
 - Modelo de potencia y energía.
-- Restauración de energía acumulada.
 - Consola interactiva tradicional.
-- Interfaz de comunicación JSONL.
-- Comandos remotos del simulador.
-- Pruebas unitarias en C.
-- Pruebas de integración en Python.
+- Protocolo JSONL versión 2.
+- Comandos de simulación para modificar humedad y validez individual.
+- Pruebas unitarias en C y de integración en Python.
 
-### Integración de software validada
+### Integración de software anterior validada
 
-- Bridge entre simulador y backend.
+- Bridge entre el simulador y HomeLab.
 - Comunicación MQTT con Mosquitto.
-- Consumo de telemetría.
+- Consumo de telemetría anterior.
 - Persistencia PostgreSQL.
 - Consulta mediante API REST.
-- Visualización en dashboard React.
+- Visualización de telemetría en dashboard React.
 - Comunicación de comandos entre bridge y simulador.
+
+Esta validación corresponde al contrato anterior y no demuestra todavía la migración a JSONL v2.
+
+### Próxima etapa de software
+
+- Adaptación del bridge al contrato JSONL v2.
+- Publicación de temperatura y humedad con validez independiente.
+- Transporte explícito del estado de comunicación.
+- Adaptación de MQTT, backend, persistencia, API y frontend.
+- Pruebas de integración de extremo a extremo con el nuevo contrato.
 
 ### Pendiente de implementación o validación física
 
-- Abstracción de hardware.
+- Driver I2C del SHT31.
+- Driver físico del relé por GPIO.
 - Firmware STM32.
 - Firmware ESP32-S3.
 - Protocolo UART físico.
-- Adquisición física de temperatura y humedad.
-- Control físico del relé.
 - Integración MQTT mediante el ESP32-S3.
 - Validación eléctrica de las salidas.
 - Pruebas de autonomía local sobre hardware real.
@@ -468,12 +508,15 @@ El gateway no debe ejecutar decisiones térmicas y el backend no debe asumir aut
 | Suite | Checks / casos | Fallos |
 |---|---:|---:|
 | Thermostat Core | 98 | 0 |
-| Simulador | 168 | 0 |
-| Integración JSONL | 5 | 0 |
+| Thermostat Controller | 190 | 0 |
+| Simulador | 270 | 0 |
+| Integración JSONL v2 | 6 | 0 |
 | Integración consola tradicional | 3 | 0 |
-| **Total** | **274** | **0** |
+| **Total** | **567** | **0** |
 
-Estos resultados corresponden a pruebas realizadas en Linux y no representan una validación del hardware físico.
+Estos resultados corresponden a pruebas realizadas en Linux. No representan una validación del hardware físico.
+
+---
 
 ## 12. Documentación relacionada
 

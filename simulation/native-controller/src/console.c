@@ -148,8 +148,10 @@ static void print_status(const simulator_t *simulator)
            config->target_temperature_c + config->differential_c);
     printf("Umbral de apagado:   %.2f C\n",
            config->target_temperature_c - config->differential_c);
-    printf("Rele:                %s\n",
-           output->relay_on ? "ON" : "OFF");
+    printf("Rele (salida simulada): %s\n",
+           simulator_get_relay_state(simulator) ? "ON" : "OFF");
+    printf("Bloqueo del actuador: %s\n",
+           simulator_has_actuator_fault(simulator) ? "SI" : "NO");
     printf("Potencia nominal:    %.2f W\n",
            simulator->rated_power_watts);
     printf("Potencia instantanea: %.2f W\n",

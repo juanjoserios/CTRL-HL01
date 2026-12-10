@@ -12,29 +12,38 @@ La integración con el hardware físico STM32 y ESP32-S3 permanece pendiente.
 
 ## 2. Arquitectura de software
 
-La arquitectura del software está organizada en cuatro áreas principales:
+La arquitectura del software está organizada en las siguientes áreas:
 
-1. Lógica de control compartida.
-2. Firmware del controlador STM32.
-3. Firmware del gateway ESP32.
-4. Simulación nativa en Linux e interfaces de comunicación.
+1. Thermostat Core compartido.
+2. Interfaces compartidas de entrada y salida.
+3. Controlador de aplicación.
+4. Adaptadores de hardware o simulación.
+5. Interfaces de comunicación.
+6. Firmware específico de los microcontroladores.
+7. Integración con HomeLab.
 
 La lógica de control compartida está implementada en C estándar y puede compilarse independientemente de los microcontroladores de destino.
 
-Estado actual de implementación:
+Estado actual:
 
 | Componente | Estado |
 |---|---|
 | Thermostat Core compartido | Implementado y probado |
+| Interfaces compartidas de E/S | Implementadas y probadas |
+| Controlador de aplicación compartido | Implementado y probado en Linux |
+| Adaptador simulado de sensor | Implementado y probado |
+| Adaptador simulado de relé | Implementado y probado |
 | Simulador térmico nativo | Implementado y probado |
-| Consola interactiva tradicional | Implementada y probada |
-| Interfaz de comunicación JSONL | Implementada y probada |
-| Bridge de software e integración MQTT | Validados con el simulador |
-| Integración con backend y dashboard HomeLab | Validada con el simulador |
+| Consola tradicional | Implementada y probada |
+| Protocolo JSONL v2 | Implementado y probado |
+| Integración anterior con HomeLab | Validada con el contrato anterior |
+| Migración de HomeLab a JSONL v2 | Pendiente |
 | Firmware STM32 | Pendiente |
 | Firmware ESP32-S3 | Pendiente |
 | Comunicación UART física | Pendiente |
 | Validación con hardware físico | Pendiente |
+
+---
 
 ## 3. Thermostat Core
 
@@ -236,78 +245,54 @@ La semántica exacta de los valores de retorno está definida en la API pública
 
 Ubicación:
 
-```text
-simulation/native-controller/
-├── include/
-│   └── simulator.h
-└── src/
-    ├── main.c
-    ├── console.c
-    ├── jsonl_console.c
-    ├── jsonl_main.c
-    └── simulator.c
-```
+    simulation/native-controller/
+    ├── include/
+    │   ├── simulated_sensor.h
+    │   ├── simulated_relay.h
+    │   └── simulator.h
+    └── src/
+        ├── simulated_sensor.c
+        ├── simulated_relay.c
+        ├── simulator.c
+        ├── console.c
+        ├── main.c
+        ├── jsonl_console.c
+        └── jsonl_main.c
 
-El simulador nativo utiliza el Thermostat Core compartido y proporciona dos interfaces:
+El simulador nativo utiliza Thermostat Core y el controlador de aplicación compartidos.
 
-- Consola interactiva tradicional.
-- Interfaz de comunicación JSONL.
+Las implementaciones de sensor y relé son adaptadores simulados, no drivers físicos.
 
-### main.c
+### Sensor simulado
 
-Punto de entrada del programa de consola tradicional.
+Mantiene temperatura, humedad relativa, disponibilidad de comunicación y validez individual de ambas mediciones.
 
-Responsable de inicializar y ejecutar la interfaz interactiva.
+La comunicación puede fallar independientemente de los errores individuales de lectura.
 
-### console.c
+Una falla de comunicación invalida ambas mediciones. Un error individual de temperatura no invalida automáticamente la humedad, y viceversa.
 
-Responsable de:
+La simulación comienza con 22 °C y 45 % de humedad relativa. La humedad no varía automáticamente con el modelo térmico.
 
-- Leer comandos.
-- Analizar argumentos.
-- Validar entradas.
-- Mostrar el estado.
-- Mostrar la ayuda.
-- Gestionar EOF.
-- Rechazar entradas demasiado largas.
-- Informar operaciones inválidas.
+### Relé simulado
 
-### jsonl_main.c
+Implementa la interfaz de salida del controlador.
 
-Punto de entrada de la interfaz JSONL.
+Permite verificar el estado solicitado, fallas de escritura, intentos de salida segura y rearme explícito del actuador.
 
-Inicializa el simulador y ejecuta el ciclo de procesamiento de mensajes JSONL.
-
-### jsonl_console.c
-
-Responsable de:
-
-- Procesar comandos de entrada compatibles con JSONL.
-- Validar identificadores de comandos remotos.
-- Validar tipos y valores de comandos.
-- Ejecutar operaciones remotas admitidas.
-- Publicar resultados de comandos.
-- Publicar instantáneas del estado del controlador.
-- Separar la salida del protocolo de los mensajes de diagnóstico.
-
-La salida estándar se reserva para los mensajes JSON. Los diagnósticos y la ayuda se escriben en la salida de error estándar.
-
-### simulator.c
-
-Responsable de:
+### Responsabilidades de simulator.c
 
 - Inicialización del simulador.
+- Integración con el controlador de aplicación.
 - Modelo térmico.
-- Ejecución del controlador.
-- Cambios de modo.
-- Solicitudes manuales del relé.
-- Simulación de fallas del sensor.
-- Actualizaciones de temperatura.
-- Configuración de potencia nominal.
-- Cálculo de potencia instantánea.
-- Acumulación de energía.
-- Restauración de energía.
-- Funciones de acceso al estado.
+- Cambios de modo y temperatura.
+- Configuración de potencia.
+- Simulación de fallas y recuperación del sensor.
+- Control de disponibilidad del relé.
+- Simulación independiente de validez de mediciones.
+- Cálculo de potencia y energía.
+- Acceso al estado del simulador.
+
+---
 
 ## 9. Modelo de simulación térmica
 
@@ -432,94 +417,138 @@ La recepción de EOF debe finalizar el programa correctamente.
 
 ## 12. Interfaz de comunicación JSONL
 
-La interfaz JSONL proporciona un canal de comunicación estructurado entre el simulador nativo y los procesos externos.
+La interfaz JSONL proporciona un canal de comunicación estructurado entre el simulador nativo y procesos externos.
 
 Está diseñada para permitir la integración automatizada sin depender de los microcontroladores físicos.
 
 ### Entrada y salida
-
-La interfaz utiliza mensajes organizados por líneas.
 
 - La entrada estándar recibe comandos.
 - La salida estándar emite mensajes JSON.
 - La salida de error estándar recibe diagnósticos y mensajes de ayuda.
 - Cada mensaje de salida del protocolo ocupa una línea.
 
-La interfaz emite una instantánea inicial del estado y publica el estado actualizado después de ejecutar un comando remoto.
+La interfaz emite una instantánea inicial del estado y publica el estado actualizado después de ejecutar una operación.
 
-### Formato de los comandos remotos
+### Versión 2 del contrato de telemetría
 
-Los comandos remotos utilizan la siguiente estructura:
+Las instantáneas utilizan `schemaVersion: 2`.
 
-```text
-command <uuid> <type> <value>
-```
+| Campo | Descripción |
+|---|---|
+| `temperatureC` | Temperatura medida o `null` si es inválida |
+| `temperatureValid` | Validez de la medición de temperatura |
+| `relativeHumidityPercent` | Humedad relativa o `null` si es inválida |
+| `humidityValid` | Validez de la medición de humedad |
+| `communicationAvailable` | Resultado de la última comunicación con el sensor |
+| `sensorValid` | Campo de compatibilidad equivalente a `temperatureValid` |
+| `targetTemperatureC` | Temperatura objetivo |
+| `mode` | Modo de operación |
+| `relayOn` | Estado aceptado por el adaptador de relé simulado |
+| `actuatorFault` | Bloqueo por falla del actuador |
+| `fault` | Diagnóstico del núcleo |
+| `ratedPowerWatts` | Potencia nominal simulada |
+| `instantaneousPowerWatts` | Potencia instantánea simulada |
+| `energyConsumedKwh` | Energía acumulada |
 
-Tipos de comandos admitidos:
+La validez individual de las mediciones no debe inferirse a partir de `communicationAvailable`.
 
-| Tipo de comando | Valor esperado |
+Una comunicación exitosa puede producir una muestra donde solo una de las dos mediciones sea válida.
+
+### Comandos ambientales
+
+| Comando | Resultado |
+|---|---|
+| `humidity 62.5` | Modifica la humedad relativa |
+| `temperature-valid fault` | Invalida solamente temperatura |
+| `temperature-valid ok` | Recupera temperatura |
+| `humidity-valid fault` | Invalida solamente humedad |
+| `humidity-valid ok` | Recupera humedad |
+| `sensor fault` | Invalida la comunicación y ambas mediciones |
+| `sensor ok` | Recupera la comunicación |
+
+### Comandos remotos
+
+Los comandos remotos utilizan el formato:
+
+    command <uuid> <type> <value>
+
+Tipos admitidos:
+
+| Tipo | Valor esperado |
 |---|---|
 | `SET_TARGET_TEMPERATURE` | Temperatura objetivo numérica |
 | `SET_THERMOSTAT_MODE` | `AUTO` o `MANUAL` |
 | `SET_RELAY` | `ON` u `OFF` |
 
-Ejemplo:
+Los resultados se emiten como mensajes `command-result` separados de las instantáneas de estado.
 
-```text
-command 550e8400-e29b-41d4-a716-446655440000 SET_TARGET_TEMPERATURE 20
-```
+La interfaz valida UUID, tipo de comando, valor, tamaño de entrada y argumentos.
 
-### Procesamiento de comandos
+JSONL es un protocolo de software ejecutado en Linux. No es el protocolo UART físico previsto para la comunicación entre STM32 y ESP32-S3.
 
-La interfaz:
+La adaptación del bridge y HomeLab al contrato JSONL v2 todavía está pendiente.
 
-1. Analiza la línea del comando.
-2. Valida el UUID.
-3. Valida el tipo de comando.
-4. Valida el valor.
-5. Verifica los argumentos.
-6. Ejecuta la operación admitida del simulador.
-7. Emite el resultado del comando.
-8. Emite una instantánea actualizada del estado.
+---
 
-Los valores inválidos y las operaciones no admitidas son rechazados.
+## 13. Interfaces compartidas y abstracción del hardware
 
-La interfaz también valida el tamaño de entrada y los límites del analizador.
+La separación entre lógica de control e interfaces de entrada/salida ya está implementada en la capa compartida.
 
-JSONL es un protocolo de software que se ejecuta en el equipo anfitrión. No es el protocolo UART físico previsto para la comunicación entre STM32 y ESP32-S3.
+Estructura:
 
-## 13. Estrategia de abstracción de hardware
+    firmware/shared/controller/
+    ├── include/
+    │   ├── thermostat_io.h
+    │   └── thermostat_controller.h
+    └── src/
+        └── thermostat_controller.c
 
-El futuro firmware STM32 no debe mezclar las decisiones del controlador con el acceso directo al hardware.
+### Contrato de sensor
 
-La separación prevista es:
+El callback `read_environment` entrega una muestra con temperatura y humedad relativa.
 
-```text
-Aplicación STM32
-       |
-       +---- Interfaz de sensores
-       |
-       +---- Thermostat Core
-       |
-       +---- Interfaz de salida del relé
-       |
-       +---- Interfaz de comunicación UART
-```
+El retorno booleano representa el resultado de la transacción de comunicación. Los campos `temperature_valid` y `humidity_valid` informan de manera independiente la validez de cada medición.
 
-La aplicación deberá:
+El controlador aplica validaciones de finitud y rango. Si la comunicación falla, ambas mediciones quedan invalidadas.
 
-1. Adquirir los datos del sensor.
-2. Validar el resultado de la adquisición.
-3. Construir las entradas del Thermostat Core.
-4. Ejecutar el núcleo.
-5. Aplicar la salida resultante mediante la interfaz de hardware.
-6. Informar el estado y las fallas.
+### Contrato de relé
 
-La interfaz de hardware se implementará utilizando las bibliotecas de la plataforma STM32.
+La interfaz `write_relay` recibe el estado solicitado.
 
-El Thermostat Core compartido seguirá siendo independiente de dichas bibliotecas.
+Su retorno indica el resultado de la operación de escritura. No representa realimentación física del contacto.
 
-La capa de abstracción de hardware y el firmware STM32 todavía no están implementados.
+Una falla en la escritura de la salida segura activa el bloqueo del actuador. La recuperación de disponibilidad requiere rearme explícito.
+
+### Controlador de aplicación
+
+La aplicación compartida:
+
+1. Adquiere la muestra ambiental mediante la interfaz de sensor.
+2. Conserva el estado de comunicación.
+3. Valida independientemente temperatura y humedad.
+4. Entrega al Thermostat Core la entrada térmica correspondiente.
+5. Aplica la salida por medio de la interfaz de relé.
+6. Informa estados y fallas.
+
+El Thermostat Core continúa siendo independiente de STM32 HAL y ESP-IDF.
+
+### Estado de implementación
+
+Las interfaces compartidas, el controlador de aplicación y los adaptadores simulados están implementados y probados en Linux.
+
+Todavía están pendientes:
+
+- Driver físico I2C del SHT31.
+- Inicialización y gestión del periférico I2C.
+- Driver físico GPIO del relé.
+- Adaptación eléctrica de niveles.
+- Aplicación STM32.
+- Validación de las condiciones de arranque, reinicio y salida segura sobre hardware real.
+
+Por lo tanto, la abstracción lógica y sus contratos están implementados, pero la HAL física STM32 todavía no está terminada.
+
+---
 
 ## 14. Software del gateway ESP32
 
@@ -543,15 +572,23 @@ Esto no reemplaza la futura implementación del firmware ESP32.
 
 ## 15. Protocolos de comunicación
 
-Es necesario distinguir dos interfaces de comunicación.
+Es necesario distinguir dos interfaces de comunicación diferentes.
 
 ### Interfaz JSONL nativa
 
-Implementada.
+Implementada y probada.
 
-Permite que el simulador nativo intercambie comandos y mensajes de estado con procesos externos.
+Permite que el simulador nativo intercambie comandos e instantáneas de estado con procesos externos.
 
-Actualmente se utiliza como interfaz entre el simulador nativo y el bridge de software.
+El contrato actual es la versión 2 e incorpora:
+
+- Temperatura y validez independiente.
+- Humedad relativa y validez independiente.
+- Disponibilidad de comunicación con el sensor.
+- Compatibilidad mediante el campo `sensorValid`.
+- Información del controlador y del actuador.
+
+Se utiliza como interfaz entre el simulador nativo y procesos externos. La adaptación del bridge al contrato v2 todavía está pendiente.
 
 ### Protocolo UART físico
 
@@ -572,7 +609,9 @@ Antes de implementarlo se deberán definir:
 
 El protocolo deberá distinguir:
 
-- Telemetría de sensores.
+- Telemetría ambiental.
+- Validez individual de mediciones.
+- Estado de comunicación del sensor.
 - Estado del controlador.
 - Modo de funcionamiento.
 - Solicitudes de comandos remotos.
@@ -582,31 +621,31 @@ El protocolo deberá distinguir:
 
 El protocolo UART físico deberá preservar las reglas de seguridad del controlador y no permitirá que el gateway omita el Thermostat Core.
 
+---
+
 ## 16. Contrato MQTT e integración con HomeLab
 
-La integración de software nativa permitió validar la comunicación entre el simulador, el bridge de software, el broker MQTT y el backend de HomeLab.
+La integración anterior permitió validar la comunicación entre el simulador nativo, el bridge de software, el broker MQTT y el backend de HomeLab.
 
-El flujo de software probado es:
+El flujo anterior es:
 
-```text
-Simulador nativo
-       |
-      JSONL
-       |
- Bridge de software
-       |
-      MQTT
-       |
- Backend HomeLab
-       |
-   PostgreSQL
-       |
-      API
-       |
- Dashboard React
-```
+    Simulador nativo
+          |
+         JSONL
+          |
+     Software Bridge
+          |
+         MQTT
+          |
+     Backend HomeLab
+          |
+      PostgreSQL
+          |
+         API
+          |
+     Dashboard React
 
-La integración utiliza el modelo de dominio existente en HomeLab:
+La integración utiliza las entidades existentes de HomeLab:
 
 - Device.
 - Capability.
@@ -614,21 +653,24 @@ La integración utiliza el modelo de dominio existente en HomeLab:
 - Command.
 - Command Event.
 
-El backend sigue siendo responsable de la persistencia de la aplicación y de la exposición de la API.
+### Estado de la integración
 
-La integración de software permitió validar:
+Se validaron utilizando el simulador y el contrato anterior:
 
 - Publicación y consumo de telemetría mediante MQTT.
 - Persistencia de mediciones.
-- Acceso mediante la API a la información persistida.
+- Acceso mediante la API a información persistida.
 - Visualización en el dashboard.
 - Continuidad de la energía simulada.
+- Comunicación de comandos entre bridge y simulador.
 
-El bridge de comandos de software también gestiona el reenvío de comandos remotos y la correlación de sus resultados.
+El nuevo contrato JSONL v2 incorpora temperatura y humedad con validez independiente y estado explícito de comunicación.
 
-La implementación física de MQTT mediante el ESP32-S3 permanece pendiente.
+La adaptación del bridge, mensajes MQTT, backend, persistencia, API y frontend al nuevo contrato está pendiente.
 
-La configuración definitiva de despliegue, la autenticación del gateway y la integración UART-MQTT física deberán completarse y validarse durante las etapas de integración de hardware.
+La implementación física de MQTT mediante ESP32-S3 también permanece pendiente.
+
+---
 
 ## 17. Estrategia de pruebas
 
@@ -636,90 +678,84 @@ El proyecto combina pruebas unitarias en C y pruebas de integración en Python u
 
 ### Pruebas unitarias
 
-Permiten probar los componentes individuales de la lógica de manera independiente.
-
-Suites actuales:
-
-```text
-tests/unit/
-├── thermostat/
-│   └── test_thermostat.c
-└── simulator/
-    └── test_simulator.c
-```
+    tests/unit/
+    ├── thermostat/
+    │   └── test_thermostat.c
+    ├── controller/
+    │   └── test_controller.c
+    └── simulator/
+        └── test_simulator.c
 
 La suite del Thermostat Core valida:
 
-- Funcionamiento AUTO.
-- Funcionamiento MANUAL.
+- Funcionamiento AUTO y MANUAL.
 - Histéresis.
 - Validación de configuración.
-- Validación del sensor.
+- Validación térmica.
 - Gestión de fallas.
-- Comportamiento seguro de las salidas.
-- Rearme manual después de una falla del sensor.
+- Comportamiento seguro.
+- Rearme manual.
+
+La suite del controlador valida:
+
+- Inicialización.
+- Contratos de sensor y relé.
+- Comunicación disponible y no disponible.
+- Temperatura y humedad con validez independiente.
+- Valores no finitos y fuera de rango.
+- Interbloqueo térmico.
+- Fallas de escritura del relé.
+- Bloqueo del actuador.
+- Rearme explícito.
+- Getters y estados del controlador.
 
 La suite del simulador valida:
 
 - Inicialización.
 - Modelo térmico.
 - Integración con el controlador.
-- Gestión de fallas del sensor.
-- Cálculo de potencia.
-- Acumulación de energía.
-- Restauración de energía.
+- Lectura ambiental.
+- Modificación de humedad.
+- Validez independiente de las mediciones.
+- Fallas de comunicación y recuperación.
+- Potencia y energía.
 - Validación de entradas.
 
 ### Pruebas de integración
 
-Pruebas de integración actuales:
-
-```text
-tests/integration/
-├── test_jsonl_protocol.py
-└── test_native_console.py
-```
+    tests/integration/
+    ├── test_jsonl_protocol.py
+    └── test_native_console.py
 
 Las pruebas JSONL cubren:
 
 - Refrigeración automática y comandos de temperatura objetivo.
 - Integración y restauración de energía.
-- Entradas inválidas del analizador y EOF.
-- Valores inválidos y comandos no soportados.
-- Interbloqueo del sensor en modo manual y rearme seguro.
+- Instantáneas del contrato ambiental versión 2.
+- Validez independiente de temperatura y humedad.
+- Fallas de comunicación y recuperación.
+- Entradas inválidas y comandos no soportados.
+- Interbloqueo del sensor y rearme seguro.
 
-Las pruebas de la consola tradicional cubren:
+Las pruebas de consola tradicional cubren:
 
-- Refrigeración, energía y recuperación segura del sensor.
-- Ayuda y documentación de los comandos energéticos.
+- Refrigeración, energía y recuperación segura.
+- Ayuda y comandos energéticos.
 - Rechazo de comandos y límites del analizador.
 
-### Pruebas de integración con hardware
+### Pruebas físicas pendientes
 
-Pendientes:
-
-- Interfaz del sensor con el controlador.
-- Controlador con interfaz del relé.
+- Sensor SHT31 con el controlador.
+- Controlador con interfaz física del relé.
 - STM32 con ESP32 mediante UART.
 - ESP32 con broker MQTT.
 - Dispositivo físico con backend HomeLab.
+- Verificación de salidas durante arranque y reinicio.
+- Autonomía local ante fallas de red.
 
-### Pruebas de aceptación física
+Las pruebas nativas no constituyen evidencia de funcionamiento eléctrico o físico.
 
-Pendientes:
-
-- Activación automática utilizando mediciones de sensores físicos.
-- Desactivación automática.
-- Comportamiento de histéresis.
-- Activación y desactivación manual.
-- Sensor inválido.
-- Recuperación del sensor.
-- Desconexión Wi-Fi.
-- Desconexión del broker.
-- Reinicio del gateway.
-- Reinicio del STM32.
-- Confirmación de comandos de HomeLab.
-- Autonomía local durante fallas de red.
+---
 
 ## 18. Entorno de compilación
 
@@ -793,21 +829,32 @@ make test-console
 
 ## 20. Resultados actuales de validación
 
-Últimos resultados validados en el entorno nativo:
+Últimos resultados integrales validados en Linux:
 
 | Suite | Checks / casos | Fallos |
 |---|---:|---:|
 | Thermostat Core | 98 | 0 |
-| Simulador | 168 | 0 |
-| Integración JSONL | 5 | 0 |
+| Thermostat Controller | 190 | 0 |
+| Simulador | 270 | 0 |
+| Integración JSONL v2 | 6 | 0 |
 | Integración consola tradicional | 3 | 0 |
-| **Total** | **274** | **0** |
+| **Total** | **567** | **0** |
 
-Los ejecutables C se compilan utilizando opciones estrictas de C11 y las advertencias se tratan como errores.
+Los ejecutables C se compilan utilizando:
 
-Todas las suites informadas finalizaron correctamente.
+    -std=c11
+    -Wall
+    -Wextra
+    -Werror
+    -Wpedantic
 
-Estos resultados representan la validación del software en Linux nativo. No representan una validación del hardware físico.
+Las cinco suites finalizaron correctamente en la última ejecución integral.
+
+Estos resultados representan la validación del software en Linux nativo.
+
+No representan una validación del hardware físico, del driver I2C del SHT31, de las salidas eléctricas del relé ni de la comunicación UART entre microcontroladores.
+
+---
 
 ## 21. Documentación relacionada
 

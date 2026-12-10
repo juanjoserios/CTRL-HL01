@@ -86,7 +86,7 @@ Las pruebas realizadas mediante simulación permiten validar el comportamiento d
 
 ---
 
-## 5. Etapa 3 - Simulador nativo y protocolo JSONL
+## 5. Etapa 3 - Simulador nativo y protocolo JSONL v2
 
 **Estado: IMPLEMENTADOS Y PROBADOS.**
 
@@ -94,27 +94,28 @@ Las pruebas realizadas mediante simulación permiten validar el comportamiento d
 
 - Simulador nativo Linux.
 - Modelo térmico.
+- Adaptador simulado de sensor ambiental.
+- Adaptador simulado de relé.
 - Consola interactiva tradicional.
-- Interfaz de comunicación JSONL.
+- Interfaz de comunicación JSONL versión 2.
 - Procesamiento y validación de comandos.
-- Validación de entradas.
-- Simulación de fallas y recuperación del sensor.
+- Validación independiente de temperatura y humedad.
+- Simulación de fallas de comunicación.
 - Funcionamiento AUTO y MANUAL.
 - Protección de rearme manual.
 - Modelo de potencia.
-- Acumulación de energía.
-- Restauración de energía acumulada.
+- Acumulación y restauración de energía.
 - Pruebas unitarias.
-- Pruebas de integración de las interfaces.
+- Pruebas de integración.
 
 ### Validación
 
 | Suite | Verificaciones / casos | Fallos |
 |---|---:|---:|
-| Simulador | 168 | 0 |
-| Integración JSONL | 5 | 0 |
+| Simulador | 270 | 0 |
+| Integración JSONL v2 | 6 | 0 |
 | Integración consola tradicional | 3 | 0 |
-| **Total de la etapa** | **176** | **0** |
+| **Total de esta etapa** | **279** | **0** |
 
 También se verificaron:
 
@@ -126,15 +127,17 @@ También se verificaron:
 - Manejo de líneas demasiado largas.
 - Finalización mediante EOF.
 - Interbloqueo del sensor y rearme seguro.
+- Validez independiente de temperatura y humedad.
+- Pérdida y recuperación de comunicación.
 - Compilación nativa con opciones estrictas.
 
 ### Criterios de aceptación
 
-- El simulador utiliza el Thermostat Core compartido.
+- El simulador utiliza el Thermostat Core y el controlador de aplicación compartidos.
 - Las transiciones de estado son reproducibles.
-- Los comandos inválidos no corrompen el estado del simulador.
+- Los comandos inválidos no corrompen el estado.
 - Las condiciones de seguridad se mantienen durante la recuperación de fallas.
-- La potencia y la energía se calculan de manera independiente de los pasos térmicos.
+- La potencia y la energía se calculan independientemente de los pasos térmicos.
 - Las dos interfaces funcionan correctamente.
 - La compilación se realiza con advertencias tratadas como errores.
 
@@ -142,66 +145,105 @@ También se verificaron:
 
 ## 6. Etapa 4 - Documentación y primera versión
 
-**Estado: EN PROGRESO.**
+**Estado: EN REVISIÓN.**
 
 ### Entregables
 
-- README completo.
+- README actualizado.
 - Documentación de arquitectura.
 - Documentación de diseño de hardware.
 - Documentación de diseño de software.
 - Hoja de ruta de desarrollo.
 - Revisión de consistencia del repositorio.
 - Verificación de referencias entre documentos.
-- Revisión de los estados de implementación.
+- Revisión de estados de implementación.
+- Actualización del contrato JSONL v2.
 
 ### Validación
 
 - Revisar las referencias entre archivos.
 - Revisar las afirmaciones técnicas.
-- Confirmar qué funcionalidades están implementadas y cuáles permanecen pendientes.
-- Ejecutar la suite completa de pruebas.
+- Confirmar las funcionalidades implementadas y pendientes.
+- Ejecutar la suite completa.
 - Compilar los ejecutables nativos.
-- Verificar el formato de los cambios mediante Git.
-- Revisar los archivos modificados y no versionados.
+- Verificar formato y estado de los cambios mediante Git.
+- Revisar archivos modificados y nuevos.
 
 ### Criterios de aceptación
 
 - La documentación coincide con la implementación.
 - Los estados pendientes están claramente identificados.
 - No se presentan pruebas simuladas como evidencia de funcionamiento físico.
-- Los resultados de pruebas están actualizados.
-- El repositorio está preparado para su primera versión.
-- Los cambios están revisados antes de realizar el primer commit de esta etapa.
+- Los resultados de las pruebas están actualizados.
+- El repositorio está preparado para una primera versión revisada.
+- Los cambios se inspeccionan antes del primer commit de esta etapa.
 
 ---
 
-## 7. Etapa 5 - Abstracción de hardware
+## 7. Etapa 5 - Interfaces compartidas y controlador de aplicación
 
-**Estado: PENDIENTE.**
+**Estado: IMPLEMENTADA Y PROBADA EN LINUX.**
 
-### Alcance
+### Entregables
 
-- Definir interfaces independientes del hardware.
-- Separar la adquisición de sensores de la lógica de control.
-- Separar las salidas del relé de las decisiones del controlador.
-- Definir la inicialización del controlador.
-- Definir la inicialización segura de las salidas.
-- Definir el manejo de fallas.
-- Preparar la integración del núcleo compartido.
-- Definir las responsabilidades de la aplicación STM32.
+- Contrato compartido para muestra ambiental.
+- Interfaz de adquisición de temperatura y humedad.
+- Indicadores independientes de validez.
+- Interfaz de salida del relé.
+- Controlador de aplicación compartido.
+- Conservación explícita del estado de comunicación.
+- Validación de rangos y valores no finitos.
+- Gestión segura de fallas de sensor.
+- Gestión de fallas de escritura del relé.
+- Bloqueo del actuador y rearme explícito.
+- Adaptadores simulados de sensor y relé.
+- Pruebas unitarias del controlador.
+
+### Validación
+
+| Suite | Verificaciones | Fallos |
+|---|---:|---:|
+| Thermostat Controller | 190 | 0 |
+| Simulator | 270 | 0 |
+
+Las interfaces y el controlador están validados con adaptadores simulados en Linux. Esto no equivale a una HAL STM32 física.
 
 ### Criterios de aceptación
 
 - Thermostat Core permanece portable.
-- El código específico del hardware está aislado.
-- El comportamiento de las salidas durante el arranque está definido.
-- Las interfaces pueden probarse independientemente.
-- La lógica de control no depende directamente de los periféricos.
+- Las interfaces están desacopladas del hardware específico.
+- Temperatura y humedad tienen validez independiente.
+- Una falla de comunicación invalida ambas mediciones.
+- La humedad inválida no bloquea el control térmico si la temperatura es válida.
+- Una falla del actuador mantiene el bloqueo hasta el rearme explícito.
+- El controlador distingue decisión de control y resultado de la operación de salida.
 
 ---
 
-## 8. Etapa 6 - Firmware STM32
+## 8. Etapa 6 - Adaptación de HomeLab al contrato JSONL v2
+
+**Estado: PENDIENTE. SIGUIENTE ETAPA.**
+
+Se migrará la integración de software existente al nuevo contrato ambiental.
+
+### Alcance
+
+- Adaptar el bridge para reconocer `schemaVersion: 2`.
+- Transportar temperatura y validez.
+- Transportar humedad y validez independiente.
+- Transportar el estado de comunicación del sensor.
+- Mantener la compatibilidad necesaria con consumidores anteriores.
+- Adaptar publicación y consumo MQTT.
+- Adaptar validación, mapeo y persistencia del backend.
+- Adaptar consultas de la API.
+- Incorporar las mediciones al frontend.
+- Actualizar las pruebas de integración.
+
+La integración anterior con HomeLab fue validada usando el contrato previo. No debe considerarse completada la migración v2 hasta ejecutar y validar el nuevo flujo completo.
+
+---
+
+## 9. Etapa 7 - Firmware STM32
 
 **Estado: PENDIENTE.**
 
@@ -212,29 +254,32 @@ Hardware objetivo: STM32 Nucleo-F446RE.
 - Configurar el proyecto STM32.
 - Configurar GPIO.
 - Configurar I2C.
-- Preparar la comunicación UART.
-- Integrar el controlador del sensor SHT31.
-- Integrar Thermostat Core.
+- Preparar comunicación UART.
+- Implementar el driver I2C del SHT31.
+- Implementar la adaptación física de las interfaces compartidas.
+- Integrar Thermostat Core y el controlador de aplicación.
 - Implementar la salida física del relé.
-- Implementar la gestión de fallas.
-- Definir la estrategia de watchdog.
-- Implementar la ejecución periódica del control.
-- Implementar la inicialización segura del hardware.
+- Implementar gestión de fallas.
+- Definir estrategia de watchdog.
+- Implementar ejecución periódica del control.
+- Implementar inicialización segura del hardware.
 
 ### Criterios de aceptación
 
 - Los datos del sensor se adquieren correctamente.
-- Las mediciones son validadas.
-- La lógica de control se comporta de acuerdo con las pruebas nativas.
+- Temperatura y humedad se validan independientemente.
+- Una falla de comunicación invalida ambas mediciones.
+- La humedad inválida no impide control térmico con temperatura válida.
+- La lógica de control coincide con las pruebas nativas.
 - El relé sigue la salida del controlador.
-- Una falla del sensor fuerza el apagado del relé.
+- Una falla térmica fuerza el apagado.
 - El control local funciona sin ESP32 ni Wi-Fi.
-- El comportamiento durante el arranque y el reinicio es seguro.
-- Las pruebas físicas se realizan inicialmente con cargas de baja tensión DC.
+- El arranque y el reinicio mantienen un estado seguro.
+- Las pruebas físicas iniciales se realizan con cargas de baja tensión DC.
 
 ---
 
-## 9. Etapa 7 - Gateway ESP32-S3
+## 10. Etapa 8 - Gateway ESP32-S3
 
 **Estado: PENDIENTE.**
 
@@ -246,110 +291,90 @@ Hardware objetivo: ESP32-S3-DevKitC-1-N8R8.
 - Configurar Wi-Fi.
 - Configurar UART.
 - Definir el protocolo de comunicación física.
-- Implementar el análisis de mensajes.
-- Implementar el cliente MQTT.
-- Implementar mecanismos de reconexión.
-- Implementar el reenvío de comandos.
+- Implementar análisis de mensajes.
+- Implementar cliente MQTT.
+- Implementar reconexiones.
+- Implementar reenvío de comandos.
 - Implementar diagnósticos del gateway.
-- Gestionar errores de comunicación.
+- Gestionar errores y pérdida de comunicación.
 
 ### Criterios de aceptación
 
-- La comunicación UART bidireccional funciona correctamente.
-- Los mensajes inválidos son rechazados de manera segura.
+- La comunicación UART bidireccional funciona.
+- Los mensajes inválidos se rechazan de manera segura.
 - La reconexión Wi-Fi funciona.
 - La reconexión MQTT funciona.
 - Los comandos se reenvían al STM32 correctamente.
-- El reinicio del gateway no compromete el control local del STM32.
+- El reinicio del gateway no compromete el control local.
 - El gateway no modifica directamente el estado físico del relé.
 
 ---
 
-## 10. Etapa 8 - Infraestructura MQTT
+## 11. Etapa 9 - Integración MQTT física
 
-**Estado: INTEGRACIÓN DE SOFTWARE VALIDADA; INTEGRACIÓN FÍSICA PENDIENTE.**
+**Estado: SOFTWARE ANTERIOR VALIDADO CON SIMULADOR; INTEGRACIÓN FÍSICA PENDIENTE.**
 
-### Trabajo validado
+### Trabajo anterior validado
 
 - Utilización del broker Mosquitto.
 - Comunicación MQTT desde el bridge de software.
 - Publicación de telemetría.
 - Recepción y consumo de mensajes.
 - Integración con el consumidor MQTT del backend.
-- Procesamiento de comandos entre el bridge y el simulador.
-- Correlación de resultados de comandos.
-- Pruebas de continuidad dentro del entorno simulado.
-
-### Trabajo pendiente para hardware físico
-
-- Conectar el ESP32-S3 al broker.
-- Definir los topics definitivos de producción.
-- Definir los contratos físicos de telemetría.
-- Definir los contratos de comandos y confirmaciones.
-- Configurar autenticación y despliegue.
-- Validar la recuperación ante desconexiones del gateway.
-- Validar la comunicación MQTT con el dispositivo físico.
-
-### Criterios de aceptación
-
-- La telemetría puede publicarse y consumirse.
-- Los comandos llegan al gateway físico.
-- Las confirmaciones pueden observarse y correlacionarse.
-- Los mensajes inválidos son rechazados.
-- La desconexión del broker no interrumpe el control local.
-- La recuperación de comunicaciones no compromete el estado del controlador.
-
----
-
-## 11. Etapa 9 - Integración con HomeLab
-
-**Estado: INTEGRACIÓN DE TELEMETRÍA VALIDADA CON SIMULADOR; IMPLEMENTACIÓN DE COMANDOS DE APLICACIÓN E INTEGRACIÓN FÍSICA PENDIENTES.**
-
-### Trabajo validado
-
-- Comunicación entre el simulador CTRL-HL01 y el bridge de software.
-- Integración con Mosquitto.
-- Consumo de telemetría por el backend.
-- Asociación de mediciones con las entidades existentes.
-- Persistencia de datos en PostgreSQL.
-- Consulta de información mediante la API existente.
-- Visualización de telemetría en el frontend.
-- Integración de la información energética simulada.
-- Comunicación de comandos desde el bridge hacia el simulador.
+- Procesamiento de comandos entre bridge y simulador.
+- Correlación de resultados.
 
 ### Trabajo pendiente
 
-- Completar el ciclo de vida de comandos en la aplicación.
-- Implementar o completar la API de negocio para comandos.
-- Integrar autorización y permisos de control.
-- Gestionar estados y eventos del ciclo de vida de los comandos.
-- Completar la vinculación de capabilities necesarias.
-- Incorporar el STM32 físico como fuente de telemetría.
-- Incorporar el ESP32-S3 como gateway físico.
-- Validar el flujo de comandos sobre el dispositivo real.
+- Conectar el ESP32-S3 físico al broker.
+- Definir los topics de producción.
+- Alinear los contratos físicos con JSONL v2 y el modelo de HomeLab.
+- Configurar autenticación y despliegue.
+- Validar recuperación ante desconexiones.
+- Validar la comunicación MQTT con el dispositivo físico.
 
-### Criterios de aceptación
-
-- El dispositivo está representado mediante las entidades existentes de HomeLab.
-- La telemetría se persiste correctamente.
-- Los comandos poseen estados de ciclo de vida trazables.
-- El estado informado representa la respuesta del controlador.
-- El frontend muestra mediciones reales del dispositivo.
-- Los permisos se validan antes de ejecutar operaciones de control.
-- No se introduce un modelo paralelo de administración de dispositivos.
-- La integración física utiliza el mismo modelo de dominio.
+La migración del bridge de software al contrato JSONL v2 forma parte de la etapa 6 y deberá estar validada antes de considerar completo el flujo de software.
 
 ---
 
-## 12. Etapa 10 - Validación integral
+## 12. Etapa 10 - Integración física con HomeLab
 
-**Estado: PENDIENTE PARA HARDWARE FÍSICO.**
+**Estado: PENDIENTE.**
+
+### Alcance
+
+- Sustituir la fuente simulada por el STM32 físico.
+- Incorporar el ESP32-S3 como gateway.
+- Completar la integración UART y MQTT física.
+- Mantener el contrato ambiental y las capabilities de HomeLab.
+- Validar telemetría real.
+- Validar persistencia de mediciones.
+- Validar consulta mediante la API.
+- Completar el ciclo de comandos y confirmaciones.
+- Verificar permisos y autorización.
+- Verificar el estado informado por el controlador local.
+
+### Criterios de aceptación
+
+- El dispositivo se representa con las entidades existentes de HomeLab.
+- Temperatura y humedad se procesan con validez independiente.
+- La comunicación y los fallos se informan claramente.
+- La telemetría se persiste correctamente.
+- Los comandos tienen un ciclo de vida trazable.
+- El estado informado representa el resultado de control.
+- La aplicación no omite las validaciones locales de seguridad.
+
+---
+
+## 13. Etapa 11 - Validación integral física
+
+**Estado: PENDIENTE.**
 
 ### Alcance
 
 - Validación física del sensor.
 - Validación eléctrica del relé.
-- Validación de la comunicación UART.
+- Validación de comunicación UART.
 - Validación MQTT.
 - Integración completa con HomeLab.
 - Pruebas de pérdida y recuperación de alimentación.
@@ -364,74 +389,13 @@ Hardware objetivo: ESP32-S3-DevKitC-1-N8R8.
 
 - El control local permanece autónomo.
 - Las fallas del sensor producen una salida segura.
+- La humedad inválida no bloquea indebidamente el control térmico.
 - Las fallas de red no deshabilitan el control local.
 - Los comandos se confirman correctamente.
-- Los estados informados corresponden a las salidas del controlador.
+- Los estados informados corresponden al controlador.
 - El comportamiento de recuperación es predecible.
-- Las pruebas están documentadas y pueden reproducirse.
+- Las pruebas están documentadas y son reproducibles.
 - La integración física funciona de extremo a extremo.
-
----
-
-## 13. Dependencias entre etapas
-
-La siguiente secuencia representa las dependencias principales del desarrollo:
-
-```text
-Etapa 1 - Estructura del proyecto
-                |
-                v
-Etapa 2 - Thermostat Core
-                |
-                v
-Etapa 3 - Simulador y JSONL
-                |
-                v
-Etapa 4 - Documentación y primera versión
-                |
-                v
-Etapa 5 - Abstracción de hardware
-                |
-                v
-Etapa 6 - Firmware STM32
-                |
-                v
-Etapa 7 - Gateway ESP32-S3
-                |
-                v
-Etapa 8 - MQTT físico
-                |
-                v
-Etapa 9 - Integración física HomeLab
-                |
-                v
-Etapa 10 - Validación integral
-```
-
-La integración de software con HomeLab ya dispone de un camino independiente de hardware, validado mediante el simulador nativo:
-
-```text
-Etapa 3 - Simulador y JSONL
-                |
-                v
-        Software Bridge
-                |
-                v
-       MQTT / Mosquitto
-                |
-                v
-       Backend HomeLab
-                |
-                v
-      PostgreSQL / API
-                |
-                v
-       Dashboard React
-```
-
-Este camino permite desarrollar y verificar el software mientras se prepara la implementación física.
-
-Algunas actividades pueden avanzar en paralelo, pero los criterios de aceptación de cada etapa dependiente deberán cumplirse antes de considerar validado el sistema completo.
 
 ---
 
@@ -458,16 +422,19 @@ No se marcará una etapa como completada sin evidencia de implementación y vali
 |---|---|
 | Estructura del proyecto | Completada |
 | Thermostat Core | Implementado y probado |
+| Interfaces compartidas de E/S | Implementadas y probadas |
+| Controlador de aplicación | Implementado y probado en Linux |
+| Adaptadores simulados | Implementados y probados |
 | Simulador nativo | Implementado y probado |
 | Consola tradicional | Implementada y probada |
-| Protocolo JSONL | Implementado y probado |
+| Protocolo JSONL v2 | Implementado y probado |
 | Modelo de potencia y energía | Implementado y probado |
-| Integración MQTT de software | Validada con simulador |
-| Integración de telemetría HomeLab | Validada con simulador |
-| API de negocio para comandos | Pendiente |
-| Documentación | En progreso |
-| Abstracción de hardware | Pendiente |
+| Integración MQTT de software anterior | Validada con simulador |
+| Integración de telemetría HomeLab anterior | Validada con contrato previo |
+| Migración HomeLab a JSONL v2 | Pendiente |
 | Firmware STM32 | Pendiente |
+| Driver físico SHT31 | Pendiente |
+| Driver físico del relé | Pendiente |
 | Firmware ESP32-S3 | Pendiente |
 | Protocolo UART físico | Pendiente |
 | MQTT físico mediante ESP32 | Pendiente |
@@ -479,10 +446,11 @@ No se marcará una etapa como completada sin evidencia de implementación y vali
 | Suite | Verificaciones / casos | Fallos |
 |---|---:|---:|
 | Thermostat Core | 98 | 0 |
-| Simulador | 168 | 0 |
-| Integración JSONL | 5 | 0 |
+| Thermostat Controller | 190 | 0 |
+| Simulador | 270 | 0 |
+| Integración JSONL v2 | 6 | 0 |
 | Integración consola tradicional | 3 | 0 |
-| **Total** | **274** | **0** |
+| **Total** | **567** | **0** |
 
 Los resultados corresponden al entorno nativo Linux.
 

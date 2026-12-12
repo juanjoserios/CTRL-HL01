@@ -2,7 +2,6 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "driver/gpio.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -11,25 +10,12 @@
 #include "lcd1602.h"
 #include "button_manager.h"
 #include "relay_manager.h"
+#include "led_manager.h"
 
-#define LED_DOWN_GPIO GPIO_NUM_18
 
 static const char *TAG = "CTRL_THERMOSTAT";
 
 
-static void led_init(void)
-{
-    gpio_config_t config = {
-        .pin_bit_mask = (1ULL << LED_DOWN_GPIO),
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE
-    };
-
-    ESP_ERROR_CHECK(gpio_config(&config));
-    ESP_ERROR_CHECK(gpio_set_level(LED_DOWN_GPIO, 0));
-}
 
 static void show_idle_screen(void)
 {
@@ -60,7 +46,7 @@ void app_main(void)
 
     // Inicializar actuadores en estado seguro.
     ESP_ERROR_CHECK(relay_manager_init());
-    led_init();
+    ESP_ERROR_CHECK(led_manager_init());
 
     // Inicializar componentes de interfaz.
     ESP_ERROR_CHECK(lcd1602_init());
@@ -112,12 +98,7 @@ void app_main(void)
             down_pressed;
 
         // LED de diagnóstico: sigue a DOWN.
-        ESP_ERROR_CHECK(
-            gpio_set_level(
-                LED_DOWN_GPIO,
-                down_pressed ? 1 : 0
-            )
-        );
+        ESP_ERROR_CHECK(led_manager_set(down_pressed));
 
         // Relé de diagnóstico: sigue a SET.
         if (!set_pressed) {

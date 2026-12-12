@@ -7,4 +7,5 @@ idf_component_register(
         button_manager
         relay_manager
         led_manager
+        sensor_status_ui
 )

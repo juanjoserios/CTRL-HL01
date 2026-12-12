@@ -849,6 +849,115 @@ static void test_getters_and_uninitialized_operations(void)
     ));
 }
 
+static void test_sensor_lifecycle_and_transition_events(void)
+{
+    thermostat_controller_t controller;
+    fake_sensor_t sensor;
+    fake_relay_t relay;
+    thermostat_sensor_status_event_t event;
+
+    prepare_fixture(&sensor, &relay);
+
+    CHECK(initialize_fixture(
+        &controller,
+        &sensor,
+        &relay,
+        THERMOSTAT_MODE_AUTO
+    ));
+
+    CHECK(thermostat_controller_get_sensor_status(&controller) ==
+          THERMOSTAT_SENSOR_STATUS_INITIALIZING);
+    CHECK(thermostat_controller_get_sensor_error(&controller) ==
+          THERMOSTAT_SENSOR_ERROR_NONE);
+    CHECK(!thermostat_controller_take_sensor_status_event(
+        &controller, &event
+    ));
+
+    CHECK(thermostat_controller_step(&controller));
+    CHECK(thermostat_controller_get_sensor_status(&controller) ==
+          THERMOSTAT_SENSOR_STATUS_ONLINE);
+    CHECK(thermostat_controller_get_sensor_error(&controller) ==
+          THERMOSTAT_SENSOR_ERROR_NONE);
+
+    CHECK(thermostat_controller_take_sensor_status_event(
+        &controller, &event
+    ));
+    CHECK(event.previous_status ==
+          THERMOSTAT_SENSOR_STATUS_INITIALIZING);
+    CHECK(event.current_status ==
+          THERMOSTAT_SENSOR_STATUS_ONLINE);
+    CHECK(!thermostat_controller_take_sensor_status_event(
+        &controller, &event
+    ));
+
+    sensor.communication_available = false;
+
+    CHECK(thermostat_controller_step(&controller));
+    CHECK(thermostat_controller_get_sensor_status(&controller) ==
+          THERMOSTAT_SENSOR_STATUS_OFFLINE);
+    CHECK(thermostat_controller_get_sensor_error(&controller) ==
+          THERMOSTAT_SENSOR_ERROR_COMMUNICATION);
+
+    CHECK(thermostat_controller_take_sensor_status_event(
+        &controller, &event
+    ));
+    CHECK(event.previous_status ==
+          THERMOSTAT_SENSOR_STATUS_ONLINE);
+    CHECK(event.current_status ==
+          THERMOSTAT_SENSOR_STATUS_OFFLINE);
+
+    /* Repeated failed reads must not generate repeated transitions. */
+    CHECK(thermostat_controller_step(&controller));
+    CHECK(!thermostat_controller_take_sensor_status_event(
+        &controller, &event
+    ));
+
+    sensor.communication_available = true;
+    sensor.temperature_valid = false;
+
+    CHECK(thermostat_controller_step(&controller));
+    CHECK(thermostat_controller_get_sensor_status(&controller) ==
+          THERMOSTAT_SENSOR_STATUS_ERROR);
+    CHECK(thermostat_controller_get_sensor_error(&controller) ==
+          THERMOSTAT_SENSOR_ERROR_TEMPERATURE_REPORTED_INVALID);
+
+    CHECK(thermostat_controller_take_sensor_status_event(
+        &controller, &event
+    ));
+    CHECK(event.previous_status ==
+          THERMOSTAT_SENSOR_STATUS_OFFLINE);
+    CHECK(event.current_status ==
+          THERMOSTAT_SENSOR_STATUS_ERROR);
+
+    sensor.temperature_valid = true;
+
+    CHECK(thermostat_controller_step(&controller));
+    CHECK(thermostat_controller_get_sensor_status(&controller) ==
+          THERMOSTAT_SENSOR_STATUS_ONLINE);
+    CHECK(thermostat_controller_get_sensor_error(&controller) ==
+          THERMOSTAT_SENSOR_ERROR_NONE);
+
+    CHECK(thermostat_controller_take_sensor_status_event(
+        &controller, &event
+    ));
+    CHECK(event.previous_status ==
+          THERMOSTAT_SENSOR_STATUS_ERROR);
+    CHECK(event.current_status ==
+          THERMOSTAT_SENSOR_STATUS_ONLINE);
+
+    /* Humidity can fail while temperature control remains available. */
+    sensor.humidity_valid = false;
+
+    CHECK(thermostat_controller_step(&controller));
+    CHECK(thermostat_controller_get_sensor_status(&controller) ==
+          THERMOSTAT_SENSOR_STATUS_ONLINE);
+    CHECK(thermostat_controller_get_sensor_error(&controller) ==
+          THERMOSTAT_SENSOR_ERROR_HUMIDITY_REPORTED_INVALID);
+    CHECK(!thermostat_controller_take_sensor_status_event(
+        &controller, &event
+    ));
+}
+
 int main(void)
 {
     test_initialization_starts_with_relay_off();
@@ -870,6 +979,7 @@ int main(void)
     test_failed_on_and_failed_safe_off_latch_actuator();
     test_sensor_fault_with_failed_relay_off_latches_actuator();
     test_getters_and_uninitialized_operations();
+    test_sensor_lifecycle_and_transition_events();
 
     printf("\nThermostat Controller: %u checks, %u failures\n",
            tests_run, tests_failed);

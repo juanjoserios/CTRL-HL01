@@ -4,7 +4,8 @@ PYTHON := python3
 CPPFLAGS := \
 	-Ifirmware/shared/thermostat/include \
 	-Isimulation/native-controller/include \
-	-Ifirmware/shared/controller/include
+	-Ifirmware/shared/controller/include \
+	-Ifirmware/shared/sensor_status_ui/include
 
 CFLAGS := -std=c11 -Wall -Wextra -Werror -Wpedantic
 LDFLAGS :=
@@ -29,6 +30,11 @@ CONTROLLER_SOURCE := firmware/shared/controller/src/thermostat_controller.c
 CONTROLLER_HEADERS := firmware/shared/controller/include/thermostat_controller.h firmware/shared/controller/include/thermostat_io.h
 CONTROLLER_TEST_SOURCE := tests/unit/controller/test_controller.c
 CONTROLLER_TEST_BINARY := $(BUILD_DIR)/test_controller
+
+SENSOR_STATUS_UI_SOURCE := firmware/shared/sensor_status_ui/src/sensor_status_ui.c
+SENSOR_STATUS_UI_HEADER := firmware/shared/sensor_status_ui/include/sensor_status_ui.h
+SENSOR_STATUS_UI_TEST_SOURCE := tests/unit/ui/test_sensor_status_ui.c
+SENSOR_STATUS_UI_TEST_BINARY := $(BUILD_DIR)/test_sensor_status_ui
 SIMULATOR_TEST_SOURCE := tests/unit/simulator/test_simulator.c
 SIMULATOR_TEST_BINARY := $(BUILD_DIR)/test_simulator
 
@@ -40,7 +46,7 @@ JSONL_CONSOLE_SOURCE := simulation/native-controller/src/jsonl_console.c
 JSONL_MAIN_SOURCE := simulation/native-controller/src/jsonl_main.c
 JSONL_SIMULATOR_BINARY := $(BUILD_DIR)/native_controller_jsonl
 
-.PHONY: all test test-thermostat test-simulator test-controller test-jsonl simulator simulator-jsonl clean test-console
+.PHONY: all test test-thermostat test-simulator test-controller test-sensor-ui test-jsonl simulator simulator-jsonl clean test-console
 
 all: test $(SIMULATOR_BINARY) $(JSONL_SIMULATOR_BINARY)
 
@@ -86,6 +92,15 @@ $(CONTROLLER_TEST_BINARY): $(THERMOSTAT_SOURCE) $(CONTROLLER_SOURCE) $(CONTROLLE
 test-controller: $(CONTROLLER_TEST_BINARY)
 	./$(CONTROLLER_TEST_BINARY)
 
+$(SENSOR_STATUS_UI_TEST_BINARY): $(SENSOR_STATUS_UI_SOURCE) $(SENSOR_STATUS_UI_TEST_SOURCE) \
+                                $(SENSOR_STATUS_UI_HEADER) firmware/shared/controller/include/thermostat_io.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) \
+		$(SENSOR_STATUS_UI_SOURCE) $(SENSOR_STATUS_UI_TEST_SOURCE) \
+		$(LDFLAGS) $(LDLIBS) -o $@
+
+test-sensor-ui: $(SENSOR_STATUS_UI_TEST_BINARY)
+	./$(SENSOR_STATUS_UI_TEST_BINARY)
+
 test-thermostat: $(THERMOSTAT_TEST_BINARY)
 	./$(THERMOSTAT_TEST_BINARY)
 
@@ -98,7 +113,7 @@ test-jsonl: $(JSONL_SIMULATOR_BINARY) tests/integration/test_jsonl_protocol.py
 test-console: $(SIMULATOR_BINARY) tests/integration/test_native_console.py
 	$(PYTHON) tests/integration/test_native_console.py
 
-test: test-thermostat test-controller test-simulator test-jsonl test-console
+test: test-thermostat test-controller test-sensor-ui test-simulator test-jsonl test-console
 
 simulator: $(SIMULATOR_BINARY)
 	./$(SIMULATOR_BINARY)

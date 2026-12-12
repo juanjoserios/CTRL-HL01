@@ -104,6 +104,7 @@ bool thermostat_controller_init(
     }
 
     *controller = (thermostat_controller_t){0};
+    controller->sensor_status = THERMOSTAT_SENSOR_STATUS_INITIALIZING;
 
     if (sensor == NULL ||
         relay == NULL ||
@@ -189,24 +190,82 @@ bool thermostat_controller_step(
     controller->communication_available =
         sensor_read_succeeded;
 
-    if (!sensor_read_succeeded) {
-        sample.temperature_valid = false;
-        sample.humidity_valid = false;
-    }
+    const bool temperature_reported_valid =
+        sample.temperature_valid;
+    const bool humidity_reported_valid =
+        sample.humidity_valid;
+
+    const bool temperature_finite =
+        isfinite(sample.temperature_c);
+    const bool humidity_finite =
+        isfinite(sample.relative_humidity_percent);
 
     sample.temperature_valid =
         sensor_read_succeeded &&
-        sample.temperature_valid &&
-        isfinite(sample.temperature_c) &&
+        temperature_reported_valid &&
+        temperature_finite &&
         sample.temperature_c >= -40.0f &&
         sample.temperature_c <= 125.0f;
 
     sample.humidity_valid =
         sensor_read_succeeded &&
-        sample.humidity_valid &&
-        isfinite(sample.relative_humidity_percent) &&
+        humidity_reported_valid &&
+        humidity_finite &&
         sample.relative_humidity_percent >= 0.0f &&
         sample.relative_humidity_percent <= 100.0f;
+
+    thermostat_sensor_status_t sensor_status;
+    thermostat_sensor_error_t sensor_error =
+        THERMOSTAT_SENSOR_ERROR_NONE;
+
+    if (!sensor_read_succeeded) {
+        sensor_status = THERMOSTAT_SENSOR_STATUS_OFFLINE;
+        sensor_error = THERMOSTAT_SENSOR_ERROR_COMMUNICATION;
+    } else if (!sample.temperature_valid) {
+        sensor_status = THERMOSTAT_SENSOR_STATUS_ERROR;
+
+        if (!temperature_reported_valid) {
+            sensor_error =
+                THERMOSTAT_SENSOR_ERROR_TEMPERATURE_REPORTED_INVALID;
+        } else if (!temperature_finite) {
+            sensor_error =
+                THERMOSTAT_SENSOR_ERROR_TEMPERATURE_NOT_FINITE;
+        } else {
+            sensor_error =
+                THERMOSTAT_SENSOR_ERROR_TEMPERATURE_OUT_OF_RANGE;
+        }
+    } else {
+        sensor_status = THERMOSTAT_SENSOR_STATUS_ONLINE;
+
+        /*
+         * Humidity has independent validity.
+         * A humidity fault does not invalidate a good temperature
+         * measurement or take the sensor offline for thermal control.
+         */
+        if (!sample.humidity_valid) {
+            if (!humidity_reported_valid) {
+                sensor_error =
+                    THERMOSTAT_SENSOR_ERROR_HUMIDITY_REPORTED_INVALID;
+            } else if (!humidity_finite) {
+                sensor_error =
+                    THERMOSTAT_SENSOR_ERROR_HUMIDITY_NOT_FINITE;
+            } else {
+                sensor_error =
+                    THERMOSTAT_SENSOR_ERROR_HUMIDITY_OUT_OF_RANGE;
+            }
+        }
+    }
+
+    if (controller->sensor_status != sensor_status) {
+        controller->sensor_status_event.previous_status =
+            controller->sensor_status;
+        controller->sensor_status_event.current_status =
+            sensor_status;
+        controller->sensor_status_event_pending = true;
+    }
+
+    controller->sensor_status = sensor_status;
+    controller->sensor_error = sensor_error;
 
     controller->environment = sample;
 
@@ -449,4 +508,43 @@ bool thermostat_controller_has_actuator_fault(
 {
     return controller != NULL &&
            controller->actuator_fault_latched;
+}
+
+thermostat_sensor_status_t thermostat_controller_get_sensor_status(
+    const thermostat_controller_t *controller
+)
+{
+    if (controller == NULL) {
+        return THERMOSTAT_SENSOR_STATUS_UNKNOWN;
+    }
+
+    return controller->sensor_status;
+}
+
+thermostat_sensor_error_t thermostat_controller_get_sensor_error(
+    const thermostat_controller_t *controller
+)
+{
+    if (controller == NULL) {
+        return THERMOSTAT_SENSOR_ERROR_NONE;
+    }
+
+    return controller->sensor_error;
+}
+
+bool thermostat_controller_take_sensor_status_event(
+    thermostat_controller_t *controller,
+    thermostat_sensor_status_event_t *event
+)
+{
+    if (controller == NULL ||
+        event == NULL ||
+        !controller->sensor_status_event_pending) {
+        return false;
+    }
+
+    *event = controller->sensor_status_event;
+    controller->sensor_status_event_pending = false;
+
+    return true;
 }

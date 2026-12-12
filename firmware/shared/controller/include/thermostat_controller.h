@@ -21,6 +21,13 @@ typedef enum {
     THERMOSTAT_CONTROLLER_STATUS_ACTUATOR_FAULT_LATCHED
 } thermostat_controller_status_t;
 
+
+
+typedef struct {
+    thermostat_sensor_status_t previous_status;
+    thermostat_sensor_status_t current_status;
+} thermostat_sensor_status_event_t;
+
 typedef struct {
     thermostat_config_t config;
     thermostat_input_t input;
@@ -36,10 +43,14 @@ typedef struct {
     thermostat_relay_interface_t relay;
 
     thermostat_controller_status_t last_status;
+    thermostat_sensor_status_t sensor_status;
+    thermostat_sensor_error_t sensor_error;
+    thermostat_sensor_status_event_t sensor_status_event;
 
     bool initialized;
     bool communication_available;
     bool actuator_fault_latched;
+    bool sensor_status_event_pending;
 } thermostat_controller_t;
 
 bool thermostat_controller_init(
@@ -93,6 +104,23 @@ bool thermostat_controller_is_communication_available(
 
 thermostat_controller_status_t thermostat_controller_get_status(
     const thermostat_controller_t *controller
+);
+
+thermostat_sensor_status_t thermostat_controller_get_sensor_status(
+    const thermostat_controller_t *controller
+);
+
+thermostat_sensor_error_t thermostat_controller_get_sensor_error(
+    const thermostat_controller_t *controller
+);
+
+/*
+ * Returns and consumes one pending sensor status transition.
+ * Repeated samples in the same state do not generate repeated events.
+ */
+bool thermostat_controller_take_sensor_status_event(
+    thermostat_controller_t *controller,
+    thermostat_sensor_status_event_t *event
 );
 
 bool thermostat_controller_has_actuator_fault(

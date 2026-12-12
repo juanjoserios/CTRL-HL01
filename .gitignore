@@ -14,3 +14,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# ESP-IDF generated files
+/firmware/esp32-controller/build/
+/firmware/esp32-controller/sdkconfig
+/firmware/esp32-controller/managed_components/

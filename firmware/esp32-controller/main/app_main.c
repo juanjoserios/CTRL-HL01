@@ -10,47 +10,12 @@
 
 #include "lcd1602.h"
 #include "button_manager.h"
+#include "relay_manager.h"
 
-#define RELAY_GPIO GPIO_NUM_4
 #define LED_DOWN_GPIO GPIO_NUM_18
-
-#define RELAY_ON_LEVEL  1
-#define RELAY_OFF_LEVEL 0
 
 static const char *TAG = "CTRL_THERMOSTAT";
 
-static bool relay_on = false;
-
-static void relay_set(bool enabled)
-{
-    int level = enabled ? RELAY_ON_LEVEL : RELAY_OFF_LEVEL;
-
-    ESP_ERROR_CHECK(gpio_set_level(RELAY_GPIO, level));
-
-    if (relay_on != enabled) {
-        relay_on = enabled;
-
-        ESP_LOGI(
-            TAG,
-            "RELAY: %s",
-            relay_on ? "ON" : "OFF"
-        );
-    }
-}
-
-static void relay_init(void)
-{
-    gpio_config_t config = {
-        .pin_bit_mask = (1ULL << RELAY_GPIO),
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_ENABLE,
-        .intr_type = GPIO_INTR_DISABLE
-    };
-
-    ESP_ERROR_CHECK(gpio_config(&config));
-    relay_set(false);
-}
 
 static void led_init(void)
 {
@@ -94,7 +59,7 @@ void app_main(void)
     ESP_LOGI(TAG, "Starting CTRL Thermostat Core");
 
     // Inicializar actuadores en estado seguro.
-    relay_init();
+    ESP_ERROR_CHECK(relay_manager_init());
     led_init();
 
     // Inicializar componentes de interfaz.
@@ -156,10 +121,10 @@ void app_main(void)
 
         // Relé de diagnóstico: sigue a SET.
         if (!set_pressed) {
-            relay_set(false);
+            ESP_ERROR_CHECK(relay_manager_set(false));
             relay_armed = true;
         } else if (relay_armed) {
-            relay_set(true);
+            ESP_ERROR_CHECK(relay_manager_set(true));
         }
 
         if (!any_pressed && message_active) {

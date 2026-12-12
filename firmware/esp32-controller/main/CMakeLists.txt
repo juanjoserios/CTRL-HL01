@@ -6,4 +6,5 @@ idf_component_register(
         freertos
         lcd1602
         button_manager
+        relay_manager
 )

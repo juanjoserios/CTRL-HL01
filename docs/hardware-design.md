@@ -1,383 +1,206 @@
 # CTRL-HL01 - Diseño de hardware
 
-## 1. Propósito
+## 1. Alcance
 
-Este documento describe la arquitectura de hardware prevista, las responsabilidades de los componentes, las interfaces eléctricas y los requisitos de seguridad de CTRL-HL01.
+La primera versión física utiliza una ESP32-S3-DevKitC-1-N8R8.
 
-Se distinguen los componentes disponibles de aquellos que fueron seleccionados pero todavía no se integraron ni validaron físicamente.
+El STM32 Nucleo-F446RE queda reservado para una posible expansión futura.
 
-El diseño actual define una arquitectura objetivo. Las asignaciones de pines y las conexiones eléctricas deberán verificarse antes de realizar el montaje físico.
+Las pruebas iniciales se realizan sin cargas de potencia ni conexión a red eléctrica.
 
-## 2. Inventario de hardware
+## 2. Inventario
 
-### 2.1. Controlador principal
-
-**STM32 Nucleo-F446RE**
-
-Responsabilidades previstas:
-
-- Controlador principal.
-- Adquisición de sensores.
-- Ejecución del termostato.
-- Gestión de salidas GPIO.
-- Comunicación UART con ESP32.
-- Gestión local de fallas.
-
-### 2.2. Gateway de comunicación
-
-**ESP32-S3-DevKitC-1-N8R8**
-
-Responsabilidades previstas:
-
-- Conectividad Wi-Fi.
-- Comunicación MQTT.
-- Interfaz UART con STM32.
-- Reenvío de comandos remotos.
-- Transmisión de telemetría.
-
-### 2.3. Módulos de relés
-
-Hardware disponible:
-
-- Módulo de relés de ocho canales, 5 V.
-- Módulo de relé independiente de un canal, 5 V.
-
-El diseño inicial reserva un canal del módulo de ocho relés para el prototipo.
-
-Los canales restantes no forman parte de la implementación inicial.
-
-### 2.4. Sensor
-
-Sensor seleccionado: SHT31.
-
-Funciones previstas:
-
-- Medición de temperatura.
-- Medición de humedad relativa.
-- Comunicación I2C.
-
-El sensor todavía no fue integrado ni validado físicamente.
-
-### 2.5. Otros elementos disponibles
-
+- ESP32-S3-DevKitC-1-N8R8.
+- Módulo GY-SHT31-D.
+- LCD 1602A paralelo.
+- Relé de un canal de 5 V.
+- Módulo de ocho relés de 5 V.
+- Botones.
+- LED.
 - Protoboard.
-- Cables de conexión.
+- Cables.
 - Multímetro.
-- Equipamiento de soldadura.
-- Fuentes de alimentación disponibles.
+- Soldador.
 
-Las especificaciones de las fuentes de alimentación y las conexiones definitivas deberán verificarse antes del montaje.
-
-## 3. Arquitectura de hardware
-
-```text
-                 STM32 NUCLEO-F446RE
-                +--------------------+
-                |                    |
-       I2C -----| Interfaz de sensor |
-       GPIO ----| Control del relé   |
-       UART ----| Comunicación       |
-                |                    |
-                +--------------------+
-                          |
-                          | UART
-                          |
-                +--------------------+
-                | ESP32-S3           |
-                | Wi-Fi / MQTT       |
-                +--------------------+
-                          |
-                       Red
-                          |
-                    Broker MQTT
-```
-
-El STM32 será responsable del control local y de las salidas físicas.
-
-El ESP32-S3 será responsable de la conectividad y del intercambio de mensajes con HomeLab.
-
-La arquitectura deberá garantizar que una pérdida de comunicación no impida el funcionamiento autónomo del controlador.
-
-## 4. Interfaz del sensor
-
-### SHT31
-
-El SHT31 fue seleccionado como sensor ambiental para el prototipo.
-
-Funciones previstas:
-
-- Medición de temperatura.
-- Medición de humedad relativa.
-- Comunicación I2C.
-- Alimentación lógica prevista de 3,3 V.
-
-El sensor todavía no fue integrado ni validado físicamente.
-
-### Relación con la interfaz de software
-
-La capa compartida de software ya dispone de un contrato ambiental que recibe temperatura y humedad relativa como mediciones independientes.
-
-El callback de adquisición distingue el resultado de comunicación de la validez individual de cada medición.
-
-Comportamiento previsto para el adaptador físico:
-
-- Una transacción I2C fallida invalida ambas mediciones.
-- Una muestra recibida con temperatura inválida y humedad válida conserva la humedad.
-- Una muestra con humedad inválida y temperatura válida permite continuar el control térmico.
-- Los valores fuera de rango o no finitos son rechazados por el controlador compartido.
-
-El Thermostat Core utiliza la temperatura. La humedad se conserva para telemetría y supervisión, pero no interviene en la decisión térmica.
-
-Este contrato está implementado y probado con un sensor simulado. El driver físico I2C del SHT31 todavía está pendiente.
-
-### Asignación preliminar de pines STM32
-
-| Función | Pin STM32 | Estado |
-|---|---|---|
-| I2C SDA | PB9 / D14 | Preliminar |
-| I2C SCL | PB8 / D15 | Preliminar |
-| UART TX | PA9 / D8 | Preliminar |
-| UART RX | PA10 / D2 | Preliminar |
-| Control del relé | PB0 / A3 | Preliminar |
-
-Estas asignaciones son candidatas de diseño y no constituyen una especificación definitiva de cableado.
-
-Antes de realizar conexiones físicas deberán verificarse:
-
-- Revisión de la placa Nucleo.
-- Distribución de pines de los conectores.
-- Funciones alternativas de los pines.
-- Configuración del firmware.
-
----
-
-## 5. Comunicación entre STM32 y ESP32
-
-La interfaz prevista es UART.
-
-Asignación preliminar del ESP32-S3:
+## 3. Asignación GPIO
 
 | Función | GPIO |
+|---|---:|
+| Relé | 4 |
+| LCD RS | 5 |
+| LCD Enable | 6 |
+| LCD D4 | 7 |
+| SHT31 SDA | 8 |
+| SHT31 SCL | 9 |
+| LCD D5 | 10 |
+| LCD D6 | 11 |
+| LCD D7 | 12 |
+| SET | 15 |
+| UP | 16 |
+| DOWN | 17 |
+| LED diagnóstico | 18 |
+
+## 4. LCD 1602A
+
+Conexión paralela de 4 bits:
+
+| Pin LCD | Conexión |
 |---|---|
-| UART RX | GPIO17 |
-| UART TX | GPIO18 |
+| RS | GPIO 5 |
+| E | GPIO 6 |
+| D4 | GPIO 7 |
+| D5 | GPIO 10 |
+| D6 | GPIO 11 |
+| D7 | GPIO 12 |
+| RW | GND |
+| VSS | GND |
+| VDD | 5 V |
+| VO | Potenciómetro de contraste |
+| A | 5 V mediante 220 Ω |
+| K | GND |
 
-La conexión UART requiere:
+### Incidencia conocida
 
-- TX del STM32 conectado a RX del ESP32.
-- TX del ESP32 conectado a RX del STM32.
-- Niveles lógicos compatibles de 3,3 V.
-- Masa común.
-- Velocidad de transmisión definida.
-- Encuadre de mensajes definido.
-- Estrategia de detección y recuperación de errores.
+El LCD funciona, pero presenta inestabilidad intermitente y corrupción ocasional de caracteres.
 
-La configuración definitiva de pines deberá verificarse según la placa ESP32-S3 específica y la configuración del firmware.
+La causa no está confirmada. Se consideran posibles problemas de contacto, cableado, alimentación, contraste o interferencia.
 
-Se evita intencionalmente utilizar USART2 en el diseño inicial porque la placa Nucleo utiliza esa interfaz para el puerto COM virtual de ST-LINK.
+La investigación se pospone hasta el final de la etapa actual. No se debe interrumpir el desarrollo por esta incidencia.
 
-## 6. Interfaz del módulo de relés
+## 5. Botones
 
-### 6.1. Comportamiento funcional informado
+Los tres botones son activos en LOW y utilizan pull-ups internos.
 
-De acuerdo con las especificaciones del módulo proporcionadas para este proyecto:
+| Botón | GPIO | Función |
+|---|---:|---|
+| SET | 15 | Solicitud manual mientras se mantiene presionado |
+| UP | 16 | Alternar AUTO/MANUAL |
+| DOWN | 17 | LED de diagnóstico |
 
-- INx = 5 V: nivel HIGH, relé activado.
-- INx = 0 V: nivel LOW, relé desactivado.
-- Cuando se activa, la bobina del relé se energiza.
-- El contacto NO se cierra contra COM cuando el relé está activado.
+Debounce configurado: 35 ms.
 
-Para el diseño se considera inicialmente que el módulo tiene una entrada activa en HIGH.
+## 6. LED
 
-Este comportamiento deberá verificarse sobre el módulo físico antes de conectarlo al microcontrolador.
+LED de diagnóstico externo en GPIO 18 con resistencia serie de 1 kΩ.
 
-### 6.2. Compatibilidad eléctrica
+El LED sirve para comprobar la interfaz de salida y no representa el estado real del contacto del relé.
 
-Los GPIO del STM32 operan con niveles lógicos de 3,3 V.
+## 7. Sensor GY-SHT31-D
 
-Según las especificaciones informadas, el módulo de relés utiliza un nivel de activación de 5 V.
+Conexión prevista:
 
-No debe suponerse que una conexión directa será segura o confiable.
+| Pin | ESP32-S3 |
+|---|---|
+| VIN | 3V3 |
+| GND | GND |
+| SDA | GPIO 8 |
+| SCL | GPIO 9 |
+| ADR | Sin conectar |
+| RST | Sin conectar |
+| ALR | Sin conectar |
 
-Antes de seleccionar la interfaz definitiva deberán verificarse:
+Dirección I2C prevista: 0x44.
 
-- Topología del circuito de entrada.
-- Requisitos de corriente de las entradas.
-- Umbral real de reconocimiento del nivel HIGH.
-- Necesidad de una señal de 5 V en la entrada.
-- Presencia de optoacopladores o etapas con transistores.
-- Existencia de una configuración de alimentación JD-VCC.
-- Necesidad de una masa común.
+Frecuencia: 100 kHz.
 
-Se consideró el uso de un adaptador de niveles 74AHCT125 como posible interfaz. Su compatibilidad deberá comprobarse según la corriente de entrada y los requisitos eléctricos del módulo.
+El módulo adquirido declara resistencias pull-up de 10 kΩ hacia VIN. Al alimentarlo a 3,3 V, las señales quedan referenciadas al nivel lógico de la ESP32-S3.
 
-Todavía no constituye un diseño definitivo aprobado.
+El driver mantiene desactivados los pull-ups internos.
 
-### 6.3. Estado de la interfaz de software
+Antes de conectar el módulo se debe comprobar la serigrafía y las conexiones reales.
 
-La interfaz compartida del relé y el adaptador simulado están implementados y probados en Linux.
+## 8. Módulo de relé
 
-El controlador distingue una solicitud de salida, el resultado de la escritura y un bloqueo por falla del actuador.
+GPIO de control: 4.
 
-La interfaz actual no proporciona realimentación física del contacto del relé.
+Configuración del gestor:
 
-El driver GPIO físico, su adaptación eléctrica y la verificación del estado del contacto permanecen pendientes.
+- HIGH: solicitud ON.
+- LOW: solicitud OFF.
 
-### 6.4. Estado seguro por defecto
+La polaridad física debe verificarse.
 
-El relé debe permanecer desactivado durante:
+Todavía no está confirmada la compatibilidad eléctrica entre la salida GPIO de 3,3 V y la entrada del módulo de relé alimentado a 5 V.
 
-- Encendido del sistema.
-- Reinicio del STM32.
-- Inicialización de GPIO.
-- Fallas del firmware.
-- Condiciones de temperatura inválida.
-- Fallas al aplicar una orden de salida segura.
+No conectar 5 V a ningún GPIO.
 
-Debe diseñarse y verificarse un estado seguro definido por hardware.
+No conectar cargas hasta comprobar:
 
-Podría ser necesario incorporar una disposición de polarización externa adecuada para garantizar dicho estado.
+- Umbral lógico de entrada.
+- Corriente de activación.
+- Polaridad.
+- Alimentación.
+- Estado seguro de reposo.
+- Aislamiento y topología del módulo.
 
----
+El firmware no dispone de realimentación física del contacto.
 
-## 7. Contactos del relé y carga del prototipo
+## 9. Alimentación
 
-El módulo de relés está destinado a controlar una carga de prueba de baja tensión DC.
+Configuración prevista:
 
-La primera demostración física utilizará una lámpara u otra carga equivalente de baja tensión como indicador visual.
+- ESP32-S3 mediante USB.
+- LCD a 5 V.
+- Relé a 5 V.
+- SHT31 a 3,3 V.
+- Masa común para las señales que corresponda.
 
-Las especificaciones nominales de los contactos del módulo no autorizan a utilizar esas tensiones en el prototipo.
+Se deben comprobar capacidad de corriente, estabilidad de alimentación y retornos de masa.
 
-**No se conectará tensión de red en una protoboard.**
-
-Cualquier aplicación futura con tensión de red requerirá un diseño de seguridad eléctrica independiente, con gabinete adecuado, aislamiento, distancias eléctricas, protecciones e instalación realizada por personal calificado.
-
-## 8. Arquitectura de alimentación
-
-La distribución definitiva de alimentación todavía no está definida.
-
-El diseño deberá considerar:
-
-- Requisitos de alimentación de la placa STM32.
-- Requisitos de alimentación del ESP32-S3.
-- Alimentación del sensor.
-- Alimentación del módulo de relés.
-- Corriente de la bobina del relé.
-- Referencia de masa.
-- Picos de corriente durante el arranque.
-- Ruido en las fuentes de alimentación.
-- Desacoplamiento.
-- Protección contra polaridad incorrecta.
-
-No debe suponerse que una única fuente disponible puede alimentar de manera segura todos los módulos.
-
-Las especificaciones de las fuentes deberán medirse y verificarse antes de realizar el cableado.
-
-## 9. Requisitos de seguridad eléctrica
-
-1. Nunca aplicar 5 V a un GPIO que admita exclusivamente 3,3 V.
-2. Nunca conectar entradas de relés directamente a salidas del microcontrolador sin verificar su compatibilidad.
-3. Verificar los requisitos de masa común.
-4. Verificar la tensión y la capacidad de corriente de las fuentes.
-5. Mantener la tensión de red alejada del prototipo montado sobre protoboard.
-6. Probar primero el relé sin una carga externa.
-7. Confirmar el estado APAGADO durante el reinicio y el arranque.
-8. Verificar el estado de las salidas utilizando un multímetro.
-9. Desconectar la alimentación antes de modificar el cableado.
-10. No asumir que la presencia de un optoacoplador garantiza aislamiento completo en cualquier configuración del módulo.
-
-## 10. Secuencia prevista de validación de hardware
-
-### Etapa A - Validación de alimentación
-
-- Inspeccionar las etiquetas de las placas.
-- Identificar las especificaciones de las fuentes.
-- Medir las tensiones de salida.
-- Verificar las referencias de masa.
-
-### Etapa B - Validación del sensor
-
-- Conectar el SHT31.
-- Detectar su dirección I2C.
-- Leer temperatura.
-- Leer humedad relativa.
-- Comprobar validez independiente de cada medición.
-- Verificar la reacción ante una falla de comunicación.
-- Verificar rangos, valores no finitos y recuperación.
-
-### Etapa C - Validación del relé
-
-- Inspeccionar las etiquetas y la topología del módulo.
-- Verificar los requisitos eléctricos de las entradas.
-- Determinar el circuito de adaptación de niveles.
-- Probar el relé sin carga.
-- Confirmar el comportamiento de encendido y apagado.
-- Confirmar el comportamiento seguro durante el reinicio.
-- Verificar las salidas con multímetro.
-
-### Etapa D - Validación UART
-
-- Verificar conexiones TX/RX.
-- Establecer comunicación serial.
-- Probar mensajes bidireccionales.
-- Probar mensajes malformados y pérdida de comunicación.
-- Verificar límites y recuperación.
-
-### Etapa E - Validación integrada
-
-- Integrar sensor, controlador, relé y gateway.
-- Verificar control local sin Wi-Fi.
-- Verificar el comportamiento durante el reinicio del gateway.
-- Verificar el comportamiento ante la desconexión del broker.
-- Confirmar que una falla de comunicación externa no deshabilita el control térmico local.
-
----
-
-## 11. Estado actual del hardware
-
-### Componentes disponibles
-
-- STM32 Nucleo-F446RE.
-- ESP32-S3-DevKitC-1-N8R8.
-- Módulos de relés.
-- Herramientas básicas de prototipado.
-
-### Componentes seleccionados pero todavía no integrados
-
-- Sensor SHT31.
-
-### Software de abstracción implementado
-
-Se encuentran implementados en Linux:
-
-- Contrato compartido de muestra ambiental.
-- Indicadores de validez independientes para temperatura y humedad.
-- Interfaz de lectura del sensor.
-- Interfaz de escritura del relé.
-- Controlador de aplicación.
-- Adaptadores simulados de sensor y relé.
-
-Estos elementos prueban la separación entre lógica de control y acceso al hardware, pero no representan drivers físicos ni verificaciones eléctricas.
-
-### Verificaciones pendientes
-
-- Especificaciones de las fuentes de alimentación.
-- Integración física del SHT31.
-- Implementación del driver I2C.
-- Circuito de entrada del módulo de relés.
-- Adaptación de niveles lógicos.
-- Implementación del driver GPIO.
-- Asignaciones definitivas de GPIO.
-- Cableado físico.
-- Validación completa del hardware.
-
-La disponibilidad de los componentes no implica que estén integrados o validados eléctricamente.
-
----
-
-## 12. Documentación relacionada
-
-- [Arquitectura del sistema](architecture.md)
-- [Diseño de software](software-design.md)
-- [Hoja de ruta de desarrollo](development-roadmap.md)
-- [README del proyecto](../README.md)
+## 10. Seguridad
+
+- Desconectar USB y fuentes auxiliares antes de modificar conexiones.
+- No conectar 5 V a GPIO.
+- No utilizar tensión de red en protoboard.
+- No conectar cargas durante las primeras pruebas.
+- Verificar el estado OFF antes de conectar una carga.
+- Mantener las señales del sensor separadas del cableado del actuador.
+- No asumir aislamiento eléctrico sin verificar el circuito.
+
+La primera prueba de carga, cuando corresponda, será con una carga apropiada de baja tensión DC.
+
+## 11. Secuencia de validación física
+
+### 11.1 Sensor
+
+1. Inspeccionar el módulo recibido.
+2. Verificar serigrafía y soldaduras.
+3. Comprobar ausencia de cortocircuitos.
+4. Conectar alimentación y bus I2C.
+5. Detectar dirección 0x44.
+6. Verificar lecturas de temperatura y humedad.
+7. Validar CRC.
+8. Desconectar el sensor y comprobar OFFLINE.
+9. Reconectar y verificar recuperación.
+10. Confirmar que el relé no se reactiva automáticamente.
+
+### 11.2 Relé
+
+1. Identificar el circuito del módulo.
+2. Verificar compatibilidad lógica.
+3. Confirmar estado OFF.
+4. Probar sin carga.
+5. Verificar apagado ante pérdida del sensor.
+6. Validar AUTO con temperatura válida.
+7. Validar MANUAL con temperatura válida.
+8. Validar bloqueo MANUAL con sensor OFFLINE.
+
+### 11.3 Estabilidad
+
+Registrar comportamiento prolongado y revisar alimentación, conexiones y temperatura de los componentes.
+
+## 12. Estado físico
+
+| Elemento | Estado |
+|---|---|
+| ESP32-S3 | Validada |
+| ESP-IDF | Validado |
+| LED | Probado |
+| Botones | Pruebas parciales |
+| LCD | Funcional con incidencia intermitente |
+| SHT31 | Pendiente de validación física |
+| Driver I2C | Probado con mocks |
+| Relé | Pendiente de validación eléctrica |
+| Carga | No conectada |
+
+Las pruebas nativas no se presentan como pruebas del hardware físico.

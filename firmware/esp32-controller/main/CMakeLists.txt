@@ -8,4 +8,6 @@ idf_component_register(
         relay_manager
         led_manager
         sensor_status_ui
+        controller
+        sht31_sensor_adapter
 )

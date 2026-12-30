@@ -32,8 +32,10 @@ Una prueba simulada no se considera prueba de hardware.
 | Sensor físico | Pendiente |
 | Relé físico | Validación eléctrica pendiente |
 | LCD | Incidencia registrada y pospuesta |
-| MQTT | Pendiente |
-| HomeLab JSONL v2 | Migración pendiente |
+| Infraestructura MQTT remota | Operativa y validada con cliente simulado |
+| Backend HomeLab: API y persistencia de comandos | Implementados |
+| Recorrido remoto de comandos con fixture | Validado |
+| Integración firmware ESP32-S3 / HomeLab | Pendiente |
 | STM32 | Expansión futura |
 
 ## 3. Etapa 1 - Thermostat Core
@@ -213,35 +215,64 @@ No se interrumpe el desarrollo actual para investigar esta incidencia.
 
 ## 11. Etapa 9 - Conectividad IoT
 
-**ESTADO: PENDIENTE**
+**ESTADO: PARCIAL — INFRAESTRUCTURA REMOTA VALIDADA; FIRMWARE PENDIENTE**
 
-- Wi-Fi.
-- MQTT.
-- Identidad del dispositivo.
-- Publicación de telemetría.
-- Recepción de comandos.
-- Reconexión.
-- Seguridad.
-- Diagnóstico.
+Completado en la infraestructura HomeLab:
+
+- Broker Mosquitto remoto.
+- DNS dinámico mediante DuckDNS.
+- Listener remoto TLS 8883.
+- Certificado Let's Encrypt y timer de renovación configurado; recarga automática del certificado en Mosquitto pendiente de verificación.
+- Autenticación MQTT obligatoria.
+- Autorización mediante Dynamic Security.
+- Pruebas externas de telemetría y comandos con cliente simulado.
+
+Pendiente en el firmware físico:
+
+- Integrar Wi-Fi en ESP32-S3.
+- Integrar cliente MQTT y validación TLS.
+- Aprovisionar la identidad real del dispositivo.
+- Publicar telemetría desde el firmware.
+- Recibir comandos y producir resultados desde el controlador.
+- Reconexión y recuperación de conectividad.
+- Disponibilidad, diagnóstico y validación física.
 
 La conectividad no debe asumir el control local del actuador.
 
 ## 12. Etapa 10 - Integración HomeLab
 
-**ESTADO: PENDIENTE**
+**ESTADO: BACKEND IMPLEMENTADO; INTEGRACIÓN FÍSICA PENDIENTE**
 
-La integración anterior fue probada mediante el simulador con un contrato previo.
+Implementado en HomeLab:
 
-Se debe migrar a JSONL v2:
+- API HTTP de comandos con autenticación y autorización.
+- Persistencia de órdenes y eventos en PostgreSQL.
+- Publicación MQTT de órdenes.
+- Consumidor MQTT de resultados.
+- Persistencia de transiciones hasta `ACKNOWLEDGED` o `FAILED`.
+- Recepción y persistencia de telemetría.
 
-- Bridge.
-- Telemetría.
-- MQTT.
-- Backend.
-- Persistencia.
-- API.
-- Frontend.
-- Pruebas end-to-end.
+Validación realizada el 30/12/2026:
+
+- Cliente externo simulado conectado al broker remoto mediante TLS.
+- Telemetría simulada persistida por el backend.
+- Orden `SET_TARGET_TEMPERATURE` publicada y recibida.
+- Resultado `ACKNOWLEDGED` simulado enviado desde la notebook.
+- Transiciones `PENDING`, `SENT` y `ACKNOWLEDGED` verificadas
+  directamente en PostgreSQL.
+
+La prueba invocó `DeviceCommandService` directamente; no fue una
+validación completa desde la interfaz frontend.
+
+Pendiente:
+
+- Integrar Wi-Fi/MQTT en el firmware ESP32-S3.
+- Adaptar el firmware al contrato utilizado por HomeLab.
+- Validar telemetría real del SHT31.
+- Recibir y ejecutar comandos en el controlador físico.
+- Publicar resultados desde el dispositivo real.
+- Verificar el recorrido HTTP/frontend/dispositivo físico.
+- Resolver la reconciliación de órdenes inciertas tras reinicios.
 
 ## 13. Etapa 11 - Expansiones futuras
 

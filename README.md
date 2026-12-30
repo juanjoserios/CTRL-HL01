@@ -5,7 +5,13 @@ CTRL-HL01 es un proyecto de sistemas embebidos desarrollado en C para implementa
 
 La primera versión física utiliza exclusivamente una **ESP32-S3-DevKitC-1-N8R8**, ESP-IDF 6.1.1 y FreeRTOS.
 
-El control térmico funciona localmente y no depende de Wi-Fi, MQTT, un backend ni servicios externos para tomar decisiones sobre el actuador.
+El control térmico funciona localmente y no depende de Wi-Fi, MQTT,
+un backend ni servicios externos para tomar decisiones sobre el actuador.
+
+La infraestructura MQTT remota y el backend de HomeLab fueron validados
+con un cliente MQTT externo simulado. Esa prueba confirma el transporte
+y la persistencia del lado de HomeLab, pero todavía no representa una
+integración MQTT ejecutándose en el firmware físico ESP32-S3.
 
 El STM32 Nucleo-F446RE queda reservado para una posible expansión futura.
 
@@ -22,7 +28,7 @@ El STM32 Nucleo-F446RE queda reservado para una posible expansión futura.
 - Ejecutar el firmware sobre ESP32-S3 y FreeRTOS.
 - Disponer de simulación nativa en Linux.
 - Validar los componentes mediante pruebas automatizadas.
-- Preparar una futura integración con HomeLab mediante MQTT.
+- Integrar progresivamente Wi-Fi y MQTT con HomeLab, preservando la autonomía del control térmico local.
 
 ## 2. Arquitectura de hardware
 
@@ -218,7 +224,7 @@ La incidencia del LCD se investigará al final de la etapa actual. No se interru
 
 ## 11. Próximos pasos
 
-1. Recibir e inspeccionar el GY-SHT31-D.
+1. Inspeccionar el GY-SHT31-D y completar las verificaciones físicas pendientes.
 2. Validar comunicación I2C y mediciones reales.
 3. Comprobar CRC y estados de error.
 4. Probar pérdida y recuperación del sensor.
@@ -226,8 +232,10 @@ La incidencia del LCD se investigará al final de la etapa actual. No se interru
 6. Verificar eléctricamente el módulo de relé.
 7. Completar las pruebas físicas de AUTO y MANUAL.
 8. Resolver la incidencia del LCD.
-9. Incorporar conectividad Wi-Fi y MQTT.
-10. Migrar la integración HomeLab al contrato JSONL v2.
+9. Integrar Wi-Fi y MQTT en el firmware ESP32-S3, incluyendo TLS,
+   identidad y credenciales del dispositivo.
+10. Adaptar el firmware a los topics y payloads de HomeLab y validar
+    telemetría, recepción de comandos y resultados con la placa física.
 
 ## 12. Construcción y pruebas
 

@@ -222,7 +222,18 @@ Permite verificar la lógica sin hardware físico.
 
 ## 12. Integración HomeLab
 
-La integración previa con HomeLab fue probada mediante el simulador y un contrato anterior.
+Al 30 de diciembre de 2026, HomeLab dispone de un backend con API
+de comandos, persistencia PostgreSQL y consumidores MQTT de telemetría
+y resultados. La infraestructura MQTT remota utiliza TLS, autenticación
+y autorización por cliente.
+
+Se realizó una validación con un cliente MQTT externo simulado:
+se persistió telemetría, se publicó y recibió una orden y el backend
+persistió un resultado `ACKNOWLEDGED`.
+
+Esta validación no utilizó el firmware ESP32-S3 ni accionó hardware.
+La orden se solicitó directamente al servicio de comandos del backend;
+no fue una prueba completa de interfaz HTTP/frontend.
 
 JSONL v2 incorpora:
 
@@ -232,7 +243,12 @@ JSONL v2 incorpora:
 - humidityValid.
 - communicationAvailable.
 
-La migración completa del bridge, MQTT, backend, persistencia y frontend a este contrato queda pendiente.
+La integración remota de HomeLab con un fixture simulado está validada
+a nivel de backend y broker. La implementación Wi-Fi/MQTT en el firmware
+ESP32-S3 y la validación física de extremo a extremo continúan pendientes.
+
+El informe técnico está en el repositorio `homelab-backend`, archivo
+`docs/ctrl-hl01-remote-mqtt-validation-2026-12-30.md`.
 
 ## 13. Expansiones futuras
 
@@ -271,5 +287,5 @@ No forma parte de la primera versión física.
 - Prueba específica SET en MANUAL.
 - Validación eléctrica del relé.
 - Estabilidad prolongada.
-- Integración Wi-Fi/MQTT.
-- Migración HomeLab v2.
+- Implementación de Wi-Fi y MQTT en el firmware ESP32-S3.
+- Validación física de la integración HomeLab.
